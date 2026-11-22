@@ -313,7 +313,9 @@ Event also has:
 - NHL live mode: `fetch.py --live` calls providers' optional `refresh_live(cfg, subject)`.
   NHL polls `gamecenter/{id}/landing` only if the next game is live or within −15 min…+5 h of
   its start (otherwise no request); updates score, `live`, `detail` (goals so far). When the
-  game reports FINAL it returns a full `fetch_subject()` so last/next roll over. Writes only
+  game reports FINAL it returns a full `fetch_subject()` + `refresh_sport` so last/next roll over and
+  the standings tables refresh with the rank (the Mac often sleeps through 30-min runs, while short
+  wake windows still run the live job — tables used to lag the rank chip by hours). Writes only
   when something changed; logs to `logs/live.log`. Latency budget: NHL CDN caches the landing
   ~19 s (`max-age=19`), job every 20 s, widget re-read every 15 s → live data ≲ 40 s behind.
   Was 60 s + 60 s, which looked "stuck" during play. Python's default urllib UA gets 403 from
