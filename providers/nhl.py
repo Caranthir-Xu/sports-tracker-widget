@@ -327,7 +327,8 @@ def refresh_live(subj, current):
     d, as_of = _landing_live(ev["id"])
     state = d.get("gameState")
     if state in FINISHED:
-        return fetch_subject(subj)
+        # Rank and standings tables come from the same standings call: refresh both together.
+        return dict(fetch_subject(subj), refresh_sport=True)
     if state not in ("LIVE", "CRIT"):
         return None  # pre-game: nothing to show yet
     ev = copy.deepcopy(ev)
