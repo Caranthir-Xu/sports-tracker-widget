@@ -294,6 +294,11 @@ Event also has:
   the next session starts; races = winner "56 Laps", gaps "+13.078", "+1 Lap", "DNF" (Retired, or
   Stopped under 90% distance), extra "+25" points, final tyre; other sessions = best laps), then
   OpenF1 (non-race, best laps + tyres), then ESPN's bare order. `_live_snapshot` is cached per run.
+- F1 session status/results, in order: the live-timing feed (`_feed_for` / iOS `feedFor`: if the feed's
+  session = this session (name + meeting, started < 8 h ago) and it is over → "final" + the driver's
+  position), then ESPN, then the clock; results then OpenF1 → feed → ESPN. ESPN can take a while to
+  mark a session complete, so quali used to stay "live" with no result after the next session rolled
+  in. The live job's `refresh_subjects` also fires while any weekend session still shows live.
 - F1 provisional standings: while Jolpica lags a finished race/sprint, `_provisional` / iOS
   `f1Provisional` = Jolpica totals + that session's points (25-18-15-12-10-8-6-4-2-1; sprint 8…1),
   re-sorted (points, wins); `change` = Jolpica position − provisional position. Used by the ranking

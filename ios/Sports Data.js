@@ -165,8 +165,33 @@ async function f1OpenF1Sessions() {
   return out.filter((s) => !s.is_cancelled).sort((a, b) => a.date_start.localeCompare(b.date_start));
 }
 
+// Live-timing feed's current session (= Python _feed_state): {name, meeting, over, pos: {number: pos}}.
+// Loaded once per run (only when a session started in the last 8 h); f1Status / f1Result read it.
+let feedWk = null;
+async function f1FeedState(sessions) {
+  const t = now();
+  if (!sessions.some((x) => parseDt(x.date_start) <= t && t - parseDt(x.date_start) < 8 * 3600000)) return null;
+  try {
+    const res = await f1LiveSnapshot(), info = res.SessionInfo || {}, lines = (res.TimingData || {}).Lines || {};
+    if (!info.Name || !Object.keys(lines).length) return null;
+    const pos = {};
+    Object.keys(lines).forEach((n) => { if (lines[n].Position) pos[+n] = +lines[n].Position; });
+    feedWk = { name: SHORT_NAMES[info.Name] || info.Name, meeting: (info.Meeting || {}).Name,
+      over: ["Finished", "Finalised", "Ends"].includes((res.SessionStatus || {}).Status), pos };
+  } catch (e) { feedWk = null; }
+  return feedWk;
+}
+function feedFor(s) {
+  const t = now(), st = parseDt(s.date_start);
+  if (!feedWk || st > t || t - st > 8 * 3600000) return null;
+  const name = SHORT_NAMES[s.session_name] || s.session_name;
+  return feedWk.name === name && (!s.meeting_name || feedWk.meeting === s.meeting_name) ? feedWk : null;
+}
+
 function f1Status(s) {
   if (s.is_cancelled) return "cancelled";
+  const fd = feedFor(s);
+  if (fd && fd.over) return "final"; // the feed knows first; ESPN can lag
   const e = espnFor(s);
   if (e && e.state !== "scheduled") return e.state; // ESPN knows when results are in
   if (now() < parseDt(s.date_start)) return "scheduled";
@@ -179,6 +204,8 @@ async function f1Result(s, number, surname) {
   try { if (s.session_key) rows = await openf1(`session_result?session_key=${s.session_key}`); } catch (e) { /* ESPN below */ }
   const row = rows.find((r) => r.driver_number === number);
   if (!row) {
+    const fd = feedFor(s);
+    if (fd && fd.over && fd.pos[number]) return result(`P${fd.pos[number]}`);
     const e = espnFor(s), i = e && surname ? e.order.indexOf(fold(surname)) : -1;
     return i >= 0 ? result(`P${i + 1}`) : null;
   }
@@ -324,6 +351,7 @@ async function f1Subject(subj) {
   const number = subj.number, surname = subj.name;
   await f1Espn();
   const sessions = await f1Sessions();
+  if (!feedWk) await f1FeedState(sessions);
   // Finished = ESPN/clock says final; scheduled end times are estimates during an OpenF1 lockout.
   const isDone = (s) => parseDt(s.date_end) <= now() || f1Status(s) === "final";
   const upcoming = sessions.filter((s) => !isDone(s));
