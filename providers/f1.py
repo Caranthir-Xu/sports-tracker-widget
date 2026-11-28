@@ -216,9 +216,39 @@ def _track(circuit_key, year):
     return track
 
 
+@lru_cache(maxsize=None)
+def _feed_state():
+    """The live-timing feed's current session: {name, meeting, over, pos: {number: position}}, or
+    None. It has a finished session's result right away, before ESPN / OpenF1 / Jolpica."""
+    try:
+        res = _live_snapshot()
+    except Exception:
+        return None
+    info, lines = res.get("SessionInfo") or {}, (res.get("TimingData") or {}).get("Lines") or {}
+    if not info or not lines:
+        return None
+    return {"name": SHORT_NAMES.get(info.get("Name"), info.get("Name")), "meeting": (info.get("Meeting") or {}).get("Name"),
+            "over": (res.get("SessionStatus") or {}).get("Status") in ("Finished", "Finalised", "Ends"),
+            "pos": {int(n): int(l["Position"]) for n, l in lines.items() if l.get("Position")}}
+
+
+def _feed_for(s):
+    """Feed state if it is about this session (name + meeting) and the session has started."""
+    if parse_dt(s["date_start"]) > now_utc() or now_utc() - parse_dt(s["date_start"]) > timedelta(hours=8):
+        return None  # only ask the feed about a session that is on or just ended
+    f = _feed_state()
+    name = SHORT_NAMES.get(s["session_name"], s["session_name"])
+    if f and f["name"] == name and (not s.get("meeting_name") or f["meeting"] == s["meeting_name"]):
+        return f
+    return None
+
+
 def _status(s):
     if s.get("is_cancelled"):
         return "cancelled"
+    f = _feed_for(s)
+    if f and f["over"]:
+        return "final"  # the feed knows first; ESPN can lag for a while
     e = _espn_for(s)
     if e and e["state"] != "scheduled":
         return e["state"]  # ESPN knows when results are in / a session overran
@@ -239,6 +269,9 @@ def _result(s, number, surname=None):
         rows = []
     row = next((r for r in rows if r["driver_number"] == number), None)
     if not row:
+        f = _feed_for(s)
+        if f and f["over"] and number in f["pos"]:
+            return result(f"P{f['pos'][number]}")
         e = _espn_for(s)
         if e and surname and _fold(surname) in e["order"]:
             return result(f"P{e['order'].index(_fold(surname)) + 1}")
@@ -764,7 +797,10 @@ def refresh_live_sport(sport_cfg, entry):
     over = (res.get("SessionStatus") or {}).get("Status") in ("Finished", "Finalised", "Ends")
     # Session over but the subjects still say live: refresh them now (results from ESPN), not at the
     # next 30-min run. Self-limiting: once refreshed, no subject shows a live session any more.
-    stale = over and any((x.get("next") or {}).get("status") == "live" for x in entry.get("subjects") or [])
+    # (also a session left "live" in the weekend list, e.g. qualifying after next rolled to the race)
+    stale = over and any((x.get("next") or {}).get("status") == "live"
+                         or any(ss.get("status") == "live" for ss in (x.get("next") or {}).get("sessions") or [])
+                         for x in entry.get("subjects") or [])
     info, status = res.get("SessionInfo") or {}, (res.get("SessionStatus") or {}).get("Status")
     if not info or not (res.get("TimingData") or {}).get("Lines"):
         return None
