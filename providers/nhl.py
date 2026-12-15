@@ -1,6 +1,7 @@
 """NHL: schedule and standings from api-web.nhle.com (unofficial, no key)."""
 import copy
 import json
+import traceback
 import urllib.request
 from datetime import date, timedelta
 from functools import lru_cache
@@ -8,6 +9,7 @@ from functools import lru_cache
 from .common import UA, get_json, event, result, competitor, now_utc, parse_dt, iso
 
 API = "https://api-web.nhle.com/v1"
+STATS_API = "https://api.nhle.com/stats/rest/en"  # only for special teams / shots, absent from api-web
 GAME_TYPES = {1: "NHL Preseason", 2: "NHL Regular Season", 3: "NHL Playoffs"}
 UPCOMING = {"FUT", "PRE", "LIVE", "CRIT"}
 FINISHED = {"OFF", "FINAL"}
@@ -24,7 +26,7 @@ def _finished_games(team):
 
 @lru_cache(maxsize=None)
 def _before_last_game(team):
-    """{abbrev: (divisionSequence, wildcardSequence)} from the standings at the end of the day
+    """{abbrev: (divisionSequence, wildcardSequence, conferenceSequence)} from the standings at the end of the day
     before `team`'s last game, so changes show what that game did. None before any games."""
     done = [g for g in _finished_games(team) if g.get("gameType") == 2 and g.get("gameDate")]
     if not done:
@@ -34,7 +36,8 @@ def _before_last_game(team):
         rows = get_json(f"{API}/standings/{day}")["standings"]
     except Exception:
         return None  # change is optional
-    return {t["teamAbbrev"]["default"]: (t["divisionSequence"], t.get("wildcardSequence")) for t in rows}
+    return {t["teamAbbrev"]["default"]: (t["divisionSequence"], t.get("wildcardSequence"), t.get("conferenceSequence"))
+            for t in rows}
 
 
 def _change(before, abbrev, i, now):
@@ -353,24 +356,136 @@ def _standing_row(t, team, pos):
     }
 
 
+def _in_playoffs(t):
+    return t["divisionSequence"] <= 3 or t["wildcardSequence"] in (1, 2)
+
+
+# ---------- team cards (opened from the team name / the next opponent) ----------
+
+RECENT_GAMES = 5
+TOP_SCORERS = 3
+
+
+def _record(t, prefix=""):
+    """'W-L-OT'; prefix "home" / "road" / "l10" for the split records."""
+    keys = [prefix + k if prefix else k[0].lower() + k[1:] for k in ("Wins", "Losses", "OtLosses")]
+    return "-".join(str(t[k]) for k in keys)
+
+
+def _recent_game(g, team):
+    """One finished game from `team`'s side."""
+    home = g["homeTeam"]["abbrev"] == team
+    us, them = (g["homeTeam"], g["awayTeam"]) if home else (g["awayTeam"], g["homeTeam"])
+    extra = (g.get("gameOutcome") or {}).get("lastPeriodType", "REG")
+    won = us.get("score", 0) > them.get("score", 0)
+    return {
+        "date": g["gameDate"], "home": home, "opponent": them["abbrev"],
+        "logo": them.get("darkLogo") or them.get("logo"),
+        "score": f"{us.get('score', 0)}–{them.get('score', 0)}",
+        "extra": None if extra == "REG" else extra,  # OT / SO
+        "outcome": "win" if won else "loss",
+    }
+
+
+def _special_teams(team_id, season):
+    """Season power play / penalty kill / shots. Optional: {} when the stats API is unavailable."""
+    try:
+        rows = get_json(f"{STATS_API}/team/summary?cayenneExp=seasonId={season}%20and%20gameTypeId=2")["data"]
+    except Exception:
+        return {}
+    return next((r for r in rows if r["teamId"] == team_id), {})
+
+
+def _leaders(team):
+    """Top scorers and the most-used goalie. Optional: ([], None) on failure."""
+    try:
+        d = get_json(f"{API}/club-stats/{team}/now")
+    except Exception:
+        return [], None
+    name = lambda p: f"{p['firstName']['default'][:1]}. {p['lastName']['default']}"
+    top = sorted(d.get("skaters") or [], key=lambda p: (-p["points"], -p["goals"], p["gamesPlayed"]))[:TOP_SCORERS]
+    scorers = [{"name": name(p), "pos": p.get("positionCode"), "goals": p["goals"],
+                "assists": p["assists"], "points": p["points"]} for p in top]
+    g = max(d.get("goalies") or [], key=lambda p: p["gamesPlayed"], default=None)
+    goalie = g and {
+        "name": name(g), "record": f"{g['wins']}-{g['losses']}-{g['overtimeLosses']}",
+        "save_pct": f"{g.get('savePercentage') or 0:.3f}".lstrip("0"),
+        "gaa": f"{g.get('goalsAgainstAverage') or 0:.2f}",
+    }
+    return scorers, goalie
+
+
+def _team_card(team):
+    """Record, rankings, season stats, leaders and recent games of one team."""
+    t = _team_row(team)
+    if not t:
+        return None
+    games = [g for g in _finished_games(team) if g.get("gameType") in (2, 3)]  # no preseason
+    team_id = next((g[k]["id"] for g in games for k in ("homeTeam", "awayTeam") if g[k]["abbrev"] == team), None)
+    st = _special_teams(team_id, t["seasonId"])
+    gp = t["gamesPlayed"] or 1
+    pct = lambda v: f"{v * 100:.1f}%" if v is not None else None
+    avg = lambda v: f"{v:.1f}" if v is not None else None
+    stats = [
+        ("Home", _record(t, "home")), ("Away", _record(t, "road")), ("Last 10", _record(t, "l10")),
+        ("Goals/GP", f"{t['goalFor'] / gp:.2f}"), ("Against/GP", f"{t['goalAgainst'] / gp:.2f}"),
+        ("Goal diff", f"{t['goalDifferential']:+d}"),
+        ("Power play", pct(st.get("powerPlayPct"))), ("Penalty kill", pct(st.get("penaltyKillPct"))),
+        ("Shots/GP", avg(st.get("shotsForPerGame"))),
+    ]
+    scorers, goalie = _leaders(team)
+    return {
+        "code": team, "name": t["teamName"]["default"],
+        "logo": t.get("teamLogoDark") or t.get("teamLogo"),
+        "record": _record(t), "points": t["points"], "gp": t["gamesPlayed"],
+        "streak": f"{t.get('streakCode') or ''}{t.get('streakCount') or ''}" or None,
+        "ranks": [{"label": t["divisionName"], "position": t["divisionSequence"]},
+                  {"label": t["conferenceName"], "position": t["conferenceSequence"]},
+                  {"label": "League", "position": t["leagueSequence"]}],
+        "stats": [{"label": k, "value": v} for k, v in stats if v is not None],
+        "scorers": scorers, "goalie": goalie,
+        "recent": [_recent_game(g, team) for g in reversed(games[-RECENT_GAMES:])],  # newest first
+    }
+
+
+def _team_cards(team):
+    """{abbrev: card} for the followed team and its next opponent. A failed card is None:
+    fetch.py then keeps the previous one."""
+    games = sorted(get_json(f"{API}/club-schedule-season/{team}/now")["games"], key=lambda g: g["startTimeUTC"])
+    nxt = next((g for g in games if g["gameState"] in UPCOMING), None)
+    codes = [team] + [nxt[k]["abbrev"] for k in ("awayTeam", "homeTeam") if nxt and nxt[k]["abbrev"] != team]
+    cards = {}
+    for code in codes:
+        try:
+            cards[code] = _team_card(code)
+        except Exception:
+            traceback.print_exc()
+            cards[code] = None
+    return cards
+
+
 def fetch_sport(sport_cfg):
-    """Division standings and the conference wild-card race for the followed team.
-    `cut` marks the last row inside a playoff spot (3rd in the division, WC2)."""
+    """Division, wild-card and conference standings plus team cards for the followed team.
+    `cut` marks the last row inside a playoff spot (3rd in the division, WC2). Conference order
+    doesn't decide who qualifies, so those rows carry `playoff` instead."""
     team = sport_cfg["subjects"][0]["abbrev"]
     me = _team_row(team)
     if not me:
         return {}
     rows = _standings()
     div = sorted((t for t in rows if t["divisionName"] == me["divisionName"]), key=lambda t: t["divisionSequence"])
-    wc = sorted((t for t in rows if t["conferenceName"] == me["conferenceName"] and t["wildcardSequence"]),
-                key=lambda t: t["wildcardSequence"])
+    conf = sorted((t for t in rows if t["conferenceName"] == me["conferenceName"]), key=lambda t: t["conferenceSequence"])
+    wc = sorted((t for t in conf if t["wildcardSequence"]), key=lambda t: t["wildcardSequence"])
     before = _before_last_game(team)
     code = lambda t: t["teamAbbrev"]["default"]
     division = [dict(_standing_row(t, team, t["divisionSequence"]), cut=t["divisionSequence"] == 3,
                      change=_change(before, code(t), 0, t["divisionSequence"])) for t in div]
     wild = [dict(_standing_row(t, team, t["wildcardSequence"]), cut=t["wildcardSequence"] == 2,
                  change=_change(before, code(t), 1, t["wildcardSequence"])) for t in wc]
+    conference = [dict(_standing_row(t, team, t["conferenceSequence"]), cut=False, playoff=_in_playoffs(t),
+                       change=_change(before, code(t), 2, t["conferenceSequence"])) for t in conf]
     return {"tables": {
         "division": {"title": f"{me['divisionName']} Division", "subtitle": "Top 3 make the playoffs", "rows": division},
         "wildcard": {"title": f"{me['conferenceName']} Wild Card", "subtitle": "Top 2 make the playoffs", "rows": wild},
-    }}
+        "conference": {"title": f"{me['conferenceName']} Conference", "subtitle": "● in a playoff spot", "rows": conference},
+    }, "teams": _team_cards(team)}

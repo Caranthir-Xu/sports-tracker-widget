@@ -70,6 +70,16 @@ def carry_live(subj, old):
             c_new["score"], c_new["games"] = c_old.get("score"), c_old.get("games")
 
 
+def update_sport(entry, fresh, old):
+    """Merge fetch_sport() output into a sport entry; a team card the provider couldn't
+    build (None) keeps its previous version."""
+    if fresh.get("teams"):
+        old_teams = old.get("teams") or {}
+        teams = {k: v or old_teams.get(k) for k, v in fresh["teams"].items()}
+        fresh = dict(fresh, teams={k: v for k, v in teams.items() if v})
+    entry.update(fresh, tables_stale=False)
+
+
 def write_atomic(path, data):
     # Write to a temp file then rename, so readers never see a partial file.
     tmp = path.with_suffix(".tmp")
@@ -150,13 +160,15 @@ def main():
         try:
             provider = importlib.import_module(f"providers.{sport['provider']}")
             if hasattr(provider, "fetch_sport"):
-                entry.update(provider.fetch_sport(sport), tables_stale=False)
+                update_sport(entry, provider.fetch_sport(sport), previous_sports.get(sport["id"], {}))
         except Exception:
             failures += 1
             traceback.print_exc(file=sys.stderr)
             old = previous_sports.get(sport["id"], {})
             if old.get("tables"):
                 entry.update(tables=old["tables"], tables_stale=True, next_round=old.get("next_round"))
+            if old.get("teams"):
+                entry["teams"] = old["teams"]
         sports.append(entry)
         # Optional inline copies of images the widget can't load reliably (BWF flags).
         try:
@@ -203,7 +215,7 @@ def refresh_sport_now(provider, sport, entry, current):
         carry_missing(subj, old)
     if hasattr(provider, "fetch_sport"):
         try:
-            entry.update(provider.fetch_sport(sport), tables_stale=False)
+            update_sport(entry, provider.fetch_sport(sport), entry)
         except Exception:
             traceback.print_exc(file=sys.stderr)
 
@@ -212,7 +224,8 @@ def live_main():
     config = yaml.safe_load((ROOT / "config.yaml").read_text())
     out_path = ROOT / config.get("output", "data.json")
     try:
-        data = json.loads(out_path.read_text())
+        snapshot = out_path.read_text()
+        data = json.loads(snapshot)
     except (OSError, ValueError):
         return  # no snapshot yet; the regular run creates it
     current = {s["id"]: s for sp in data.get("sports", []) for s in sp["subjects"]}
@@ -251,7 +264,7 @@ def live_main():
                 entry = next((sp for sp in data["sports"] if sp["id"] == sport["id"]), None)
                 try:
                     if entry is not None:
-                        entry.update(provider.fetch_sport(sport), tables_stale=False)
+                        update_sport(entry, provider.fetch_sport(sport), entry)
                 except Exception:
                     traceback.print_exc(file=sys.stderr)
             profile = update.pop("profile", None)
@@ -261,6 +274,11 @@ def live_main():
             subj.update(updated_at=iso(now_utc()), stale=False, error=None)
             changed.append(cfg["id"])
     if changed:
+        # A full run may have written while we were polling; our copy is older than that, so drop
+        # it (it would undo the full run) and let the next poll, 20 s later, start from the new file.
+        if out_path.read_text() != snapshot:
+            print(f"{iso(now_utc())} live update dropped: data.json changed meanwhile")
+            return
         data["generated_at"] = iso(now_utc())
         write_atomic(out_path, data)
         print(f"{iso(now_utc())} live update: {', '.join(changed)}")
