@@ -98,6 +98,6 @@ macOS 的隐私保护不允许 launchd 定时任务读取"文稿"（Documents）
 | NHL | `api-web.nhle.com`（NHL 非官方接口） |
 | 羽毛球 | BWF 官网内部接口（有 Cloudflare 防护，通过 `curl_cffi` 请求） |
 
-`data.json` 的格式、各接口细节和注意事项见 [CLAUDE.md](CLAUDE.md)。
+`data.json` 的格式见 [docs/data-schema.md](docs/data-schema.md)，各接口细节和注意事项见 [docs/](docs) 里各项目的文档，总览见 [CLAUDE.md](CLAUDE.md)。
 
 仅供个人使用，与 Formula 1、NHL、BWF 无关。
