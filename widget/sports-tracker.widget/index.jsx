@@ -415,7 +415,8 @@ export const className = `
   .tc-p .ln { font-size: 10px; color: rgba(255, 255, 255, 0.6); }
 
   /* ---- sport picker: which cards are on the desktop ---- */
-  .pick { display: flex; gap: 5px; margin-bottom: 7px; justify-content: flex-end; cursor: grab; }
+  /* side padding: [data-root]'s 22px rounded corner would clip the end chip */
+  .pick { display: flex; gap: 5px; margin-bottom: 7px; padding: 0 13px; justify-content: flex-end; cursor: grab; }
   .pick span {
     padding: 3px 10px; border-radius: 11px; font-size: 10px; font-weight: 700; cursor: pointer;
     color: rgba(255, 255, 255, 0.5); background: rgba(30, 30, 34, 0.42);
