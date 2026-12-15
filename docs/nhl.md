@@ -6,6 +6,7 @@ Read this before touching `providers/nhl.py`, the NHL card or the iOS `nhl*` cod
 | Sport | Source | Used for | Notes |
 |---|---|---|---|
 | NHL | `api-web.nhle.com/v1` | `club-schedule-season/{TEAM}/now`, `standings/now`, `gamecenter/{id}/landing` (goals, shootout, SOG, three stars) | Unofficial, undocumented, no key. |
+| NHL | `api.nhle.com/stats/rest/en/team/summary` | power play, penalty kill, shots per game on the team card | All 32 teams in one call; optional (those stats are left out on failure). |
 
 ## Live mode
 - NHL live mode: `fetch.py --live` calls providers' optional `refresh_live(cfg, subject)`.
@@ -46,5 +47,15 @@ Read this before touching `providers/nhl.py`, the NHL card or the iOS `nhl*` cod
   click toggles `GameDetail`: two-sided SOG bar, team-stat bars, goals by period (time chip, scorer (total),
   PP/SH/EN tags, assists, running score with the scoring side bold), shootout dots, three
   stars as three cards. Only the NHL uses these (`Subject` gets `sportId`). Clicking the
-  "Pacific #5" rank toggles `NHLStandings` (division + wild card tables, followed team
-  highlighted, red rule under the last playoff spot).
+  "Pacific #5" rank toggles `NHLStandings`: Division / Conference / Wild Card tabs (`data-tab` on
+  `.nst`, opens on Division), followed team highlighted, red rule under the last playoff spot.
+  Conference order doesn't decide who qualifies, so that table marks playoff teams with ● instead.
+
+## Team cards (desktop only so far)
+- Clicking our team name in the header or the next opponent's side of the matchup toggles its
+  `TeamCard`: division/conference/league rank, last 5 games (no preseason), season stats, top 3
+  scorers and the most-used goalie. In a live matchup the rest of the rink still opens `GameDetail`.
+- Data = sport entry `teams` (`_team_cards`: followed team + next opponent), built in `fetch_sport`,
+  so it refreshes on full runs and when a game goes final. A card that fails is returned as None and
+  `fetch.py` `update_sport` keeps the previous one.
+- The iOS port has neither the team cards nor the conference table yet.

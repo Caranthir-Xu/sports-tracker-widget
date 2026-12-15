@@ -371,6 +371,59 @@ export const className = `
   .nst.bwf .pts { width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
   .card.badminton .rank.click b { border-bottom-color: rgba(255, 215, 106, 0.6); }
 
+  /* one table at a time, picked by the tabs */
+  .nst-tabs { display: flex; gap: 2px; margin-bottom: 8px; padding: 2px; border-radius: 8px; background: rgba(255, 255, 255, 0.07); }
+  .nst-tabs span { flex: 1; padding: 3px 0; border-radius: 6px; text-align: center; font-size: 10px; font-weight: 700; color: rgba(255, 255, 255, 0.5); cursor: pointer; }
+  .nst-tabs span:hover { color: #fff; }
+  .nst-tab { display: none; }
+  ${["division", "conference", "wildcard"].map((k) => `.nst[data-tab="${k}"] .nst-tab[data-tab="${k}"] { display: block; }
+  .nst[data-tab="${k}"] .nst-tabs [data-tab="${k}"] { background: rgba(95, 211, 218, 0.22); color: #fff; }`).join("\n  ")}
+  .nst-r .in { width: 5px; flex: none; margin-right: -2px; font-size: 7px; color: #5fd3da; }
+
+  /* ---- NHL team card, opened from our team name or the next opponent ---- */
+  .tlink { cursor: pointer; }
+  .subj-h .nm .tlink, .team.tlink .ab span { border-bottom: 1px dotted rgba(95, 211, 218, 0.6); }
+  .card.nhl .subj-h .nm, .team.tlink .ab { padding-bottom: 2px; } /* .ellipsis would clip the underline */
+  .team.tlink { border-radius: 10px; }
+  .team.tlink:hover { background: rgba(255, 255, 255, 0.08); }
+  .tc { display: none; margin: 6px 0 8px; padding: 9px 10px 8px; border-radius: 12px; background: rgba(0, 0, 0, 0.28); }
+  .tc.open { display: block; }
+  .tc-h { display: flex; align-items: center; gap: 8px; }
+  .tc-h img { width: 28px; height: 28px; object-fit: contain; }
+  .tc-h .who { flex: 1; min-width: 0; }
+  .tc-h .who b { display: block; font-size: 12px; }
+  .tc-h .who span { font-size: 10px; color: rgba(255, 255, 255, 0.55); }
+  .tc-h .streak { margin-top: 0; }
+  .tc-ranks { display: flex; gap: 5px; margin-top: 7px; }
+  .tc-ranks span { flex: 1; padding: 3px 0; border-radius: 7px; text-align: center; font-size: 10px; color: rgba(255, 255, 255, 0.55); background: rgba(255, 255, 255, 0.05); }
+  .tc-ranks b { color: #fff; }
+  .tc .gd-h { margin-top: 9px; }
+  .tc-g { display: flex; align-items: center; gap: 7px; height: 21px; font-size: 11px; }
+  .tc-g .d { width: 34px; font-size: 10px; color: rgba(255, 255, 255, 0.45); }
+  .tc-g .at { width: 12px; text-align: center; font-size: 10px; color: rgba(255, 255, 255, 0.45); }
+  .tc-g img { width: 16px; height: 16px; object-fit: contain; }
+  .tc-g .op { flex: 1; font-weight: 700; }
+  .tc-g .ex { font-size: 9px; color: rgba(255, 255, 255, 0.45); }
+  .tc-g .sc { font-weight: 700; }
+  .tc-g .wl { width: 20px; padding: 2px 0; text-align: center; }
+  .tc-stats { display: flex; flex-wrap: wrap; row-gap: 6px; }
+  .tc-stats div { width: 33.33%; text-align: center; font-size: 12px; font-weight: 700; }
+  .tc-stats span { display: block; font-size: 9px; font-weight: 500; color: rgba(255, 255, 255, 0.45); }
+  .tc-p { display: flex; align-items: center; gap: 7px; height: 18px; font-size: 11px; }
+  .tc-p .nm { flex: 1; min-width: 0; font-weight: 600; }
+  .tc-p .ps { width: 12px; font-size: 9px; color: rgba(255, 255, 255, 0.45); }
+  .tc-p .ln { font-size: 10px; color: rgba(255, 255, 255, 0.6); }
+
+  /* ---- sport picker: which cards are on the desktop ---- */
+  .pick { display: flex; gap: 5px; margin-bottom: 7px; justify-content: flex-end; cursor: grab; }
+  .pick span {
+    padding: 3px 10px; border-radius: 11px; font-size: 10px; font-weight: 700; cursor: pointer;
+    color: rgba(255, 255, 255, 0.5); background: rgba(30, 30, 34, 0.42);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  }
+  .pick span:hover { color: #fff; }
+  .pick span.on { color: #fff; background: rgba(90, 90, 98, 0.72); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.3); }
+
   /* ---- San Jose Sharks theme: teal card, light-teal accents ---- */
   .card.nhl .mid .sm.dim, .card.nhl .rank b, .card.nhl .card-h .accent, .card.nhl .note { color: ${TEAL}; }
   .card.nhl .matchup { box-shadow: inset 0 -2px 0 ${TEAL}; }
@@ -475,6 +528,39 @@ function resetPos(e) {
 
 const Header = ({ children, style }) => (
   <div className="card-h" onMouseDown={startDrag} onDoubleClick={resetPos} style={style}>{children}</div>
+);
+
+// ---------- sport picker (hidden sports kept in localStorage; at least one stays visible) ----------
+
+const HIDE_KEY = "sports-tracker-hidden";
+
+function loadHidden(sports) {
+  let ids = [];
+  try { ids = JSON.parse(localStorage.getItem(HIDE_KEY)) || []; } catch (e) { /* show all */ }
+  // Ignore a saved choice that would hide everything (e.g. after a config change).
+  return sports.every((id) => ids.indexOf(id) >= 0) ? [] : ids;
+}
+
+function toggleSport(e, id, sports) {
+  e.stopPropagation();
+  const root = e.currentTarget.closest("[data-root]");
+  const hidden = loadHidden(sports);
+  const next = hidden.indexOf(id) >= 0 ? hidden.filter((x) => x !== id) : hidden.concat(id);
+  if (sports.every((x) => next.indexOf(x) >= 0)) return; // keep the last one
+  try { localStorage.setItem(HIDE_KEY, JSON.stringify(next)); } catch (err) { /* not persisted */ }
+  // Apply now; the next render computes the same state from localStorage.
+  const off = next.indexOf(id) >= 0;
+  e.currentTarget.classList.toggle("on", !off);
+  root.querySelector(`[data-sport="${id}"]`).style.display = off ? "none" : "block";
+}
+
+const Picker = ({ sports, hidden }) => (
+  <div className="pick" onMouseDown={startDrag}>
+    {sports.map((sp) => (
+      <span key={sp.id} className={hidden.indexOf(sp.id) >= 0 ? "" : "on"} onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => toggleSport(e, sp.id, sports.map((x) => x.id))}>{sp.name}</span>
+    ))}
+  </div>
 );
 
 // ---------- auto-collapse (manual toggle remembered until the auto state flips) ----------
@@ -998,14 +1084,15 @@ function pairShort(name) {
   return parts.length > 1 && parts.every((p) => /^[\u4e00-\u9fff]{2,3}$/.test(p)) ? parts.map((p) => p[0]).join("") : name;
 }
 
-function Matchup({ ev, tz, L, zh, rink }) {
+function Matchup({ ev, tz, L, zh, rink, teams }) {
   const [a, b] = ev.competitors;
   const live = ev.status === "live";
   const streak = (c) => ((c.form || "").match(/·\s*([A-Z]+)(\d+)/) || []);
+  const canOpen = (c) => !c.self && teams && teams[c.short]; // opponent's team card
   const Team = ({ c }) => (
-    <div className="team">
+    <div className={`team ${canOpen(c) ? "tlink" : ""}`} onClick={canOpen(c) ? (e) => toggleTeam(e, c.short) : null}>
       <Img src={c.logo} cls={isFlag(c.logo) ? "flag" : ""} />
-      <div className="ab ellipsis">{zh && c.name_zh ? pairShort(c.name_zh) : c.short}
+      <div className="ab ellipsis"><span>{zh && c.name_zh ? pairShort(c.name_zh) : c.short}</span>
         {live && lv && lv.serve && lv.serve === (c.self ? "self" : "opp") ? <span className="srv" /> : null}</div>
       {c.record && <div className="rec">{c.record}</div>}
       {sit && sit.team === c.short ? (
@@ -1218,10 +1305,16 @@ function GameDetail({ ev }) {
   );
 }
 
-// NHL standings panel: division + conference wild card; red rule = last playoff spot.
+// NHL standings panel: division / conference / wild card tabs; red rule = last playoff spot.
 function toggleStandings(e) {
   const panel = e.currentTarget.closest(".subj").querySelector(".nst");
   if (panel) panel.classList.toggle("open");
+}
+
+const STANDING_TABS = [["division", "Division"], ["conference", "Conference"], ["wildcard", "Wild Card"]];
+
+function pickStandings(e) {
+  e.currentTarget.closest(".nst").dataset.tab = e.currentTarget.dataset.tab;
 }
 
 function NHLStandings({ tables }) {
@@ -1233,6 +1326,7 @@ function NHLStandings({ tables }) {
       {t.rows.map((r) => (
         <div className={`nst-r ${r.self ? "me" : ""} ${r.cut ? "cut" : ""}`} key={r.code}>
           <span className="p">{r.pos}</span>
+          {r.playoff != null && <span className="in">{r.playoff ? "●" : ""}</span>}
           <Img src={r.logo} />
           <span className="ab">{r.code}</span>
           <span className="nm">{r.name}</span>
@@ -1245,9 +1339,67 @@ function NHLStandings({ tables }) {
     </div>
   );
   return (
-    <div className="nst">
-      <Table t={tables.division} />
-      {tables.wildcard && <Table t={tables.wildcard} />}
+    <div className="nst" data-tab="division">
+      <div className="nst-tabs">
+        {STANDING_TABS.filter(([k]) => tables[k]).map(([k, label]) => (
+          <span key={k} data-tab={k} onClick={pickStandings}>{label}</span>
+        ))}
+      </div>
+      {STANDING_TABS.filter(([k]) => tables[k]).map(([k]) => (
+        <div className="nst-tab" data-tab={k} key={k}><Table t={tables[k]} /></div>
+      ))}
+    </div>
+  );
+}
+
+// NHL team card: recent games, season stats and leaders. `code` finds the panel inside the subject.
+function toggleTeam(e, code) {
+  e.stopPropagation(); // a live matchup toggles the game detail on click
+  const panel = e.currentTarget.closest(".subj").querySelector(`.tc[data-team="${code}"]`);
+  if (panel) panel.classList.toggle("open");
+}
+
+function TeamCard({ t }) {
+  if (!t) return null;
+  return (
+    <div className="tc" data-team={t.code}>
+      <div className="tc-h">
+        <Img src={t.logo} />
+        <div className="who"><b className="ellipsis">{t.name}</b><span>{t.record} · {t.points} pts · {t.gp} GP</span></div>
+        {t.streak && <span className={`streak ${t.streak.replace(/\d+/, "")}`}>{t.streak}</span>}
+      </div>
+      <div className="tc-ranks">
+        {t.ranks.map((r) => <span key={r.label}>{r.label} <b>#{r.position}</b></span>)}
+      </div>
+      {t.recent.length > 0 && <div className="gd-h">Last {t.recent.length} games</div>}
+      {t.recent.map((g) => (
+        <div className="tc-g" key={g.date + g.opponent}>
+          <span className="d">{g.date.split("-").slice(1).map(Number).join("/")}</span>
+          <span className="at">{g.home ? "vs" : "@"}</span>
+          <Img src={g.logo} />
+          <span className="op">{g.opponent}</span>
+          {g.extra && <span className="ex">{g.extra}</span>}
+          <span className="sc">{g.score}</span>
+          <span className={`wl ${g.outcome}`}>{g.outcome === "win" ? "W" : "L"}</span>
+        </div>
+      ))}
+      <div className="gd-h">Season</div>
+      <div className="tc-stats">
+        {t.stats.map((x) => <div key={x.label}>{x.value}<span>{x.label}</span></div>)}
+      </div>
+      {(t.scorers.length > 0 || t.goalie) && <div className="gd-h">Leaders</div>}
+      {t.scorers.map((p) => (
+        <div className="tc-p" key={p.name}>
+          <span className="ps">{p.pos}</span><span className="nm ellipsis">{p.name}</span>
+          <span className="ln">{p.goals}G {p.assists}A · {p.points} pts</span>
+        </div>
+      ))}
+      {t.goalie && (
+        <div className="tc-p">
+          <span className="ps">G</span><span className="nm ellipsis">{t.goalie.name}</span>
+          <span className="ln">{t.goalie.record} · {t.goalie.save_pct} · {t.goalie.gaa} GAA</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1465,8 +1617,10 @@ const Change = ({ n }) =>
   : n < 0 ? <span className="chg down">▼{-n}</span>
   : <span className="chg same">–</span>;
 
-function Subject({ s, tz, L, zh, sportId, tables }) {
+function Subject({ s, tz, L, zh, sportId, tables, teams }) {
   const nhl = sportId === "nhl";
+  const own = nhl && teams ? teams[s.short] : null;
+  const opp = nhl && teams && s.next && s.next.competitors ? s.next.competitors.find((c) => !c.self) : null;
   const r = s.ranking;
   const bwfTable = sportId === "badminton" && tables && r ? tables[r.label] : null;
   const canStand = (nhl && tables && tables.division) || bwfTable;
@@ -1480,18 +1634,20 @@ function Subject({ s, tz, L, zh, sportId, tables }) {
     <div className="subj">
       <div className="subj-h">
         <Img src={s.image} cls={`logo ${isFlag(s.image) ? "flag" : ""}`} />
-        <span className="nm ellipsis">{s.name}</span>
+        <span className="nm ellipsis">{own ? <span className="tlink" onClick={(e) => toggleTeam(e, own.code)}>{s.name}</span> : s.name}</span>
         {r && <span className={`rank ${canStand ? "click" : ""}`} onClick={canStand ? toggleStandings : null}>
           {zh ? ZH_EVENTS[r.label] || r.label : r.label} <b>#{r.position}</b><Change n={r.change} />
         </span>}
       </div>
       {r && r.note && <div className="note">{r.note}</div>}
       {nhl && canStand && <NHLStandings tables={tables} />}
+      {own && <TeamCard t={own} />}
       {bwfTable && <BWFRanking t={bwfTable} zh={zh} event={r.label} />}
 
       {next && next.competitors ? (
         <div>
-          <Matchup ev={next} tz={tz} L={L} zh={zh} rink={nhl} />
+          <Matchup ev={next} tz={tz} L={L} zh={zh} rink={nhl} teams={nhl ? teams : null} />
+          {opp && <TeamCard t={teams[opp.short]} key={opp.short} />}
           {nhl && next.status === "live" && <GameDetail ev={next} />}
           <Path path={next.path} zh={zh} />
         </div>
@@ -1550,7 +1706,7 @@ function H2HCard({ sport, tz }) {
       </Header>
       <Summary sport={sport} tz={tz} L={L} zh={zh} />
       <div className="body">
-        {sport.subjects.map((s) => <Subject s={s} tz={tz} L={L} zh={zh} sportId={sport.id} tables={sport.tables} key={s.id} />)}
+        {sport.subjects.map((s) => <Subject s={s} tz={tz} L={L} zh={zh} sportId={sport.id} tables={sport.tables} teams={sport.teams} key={s.id} />)}
       </div>
     </div>
   );
@@ -1568,11 +1724,15 @@ export const render = ({ output, error }) => {
   }
   const tz = data.timezone || "UTC";
   const pos = loadPos();
+  const hidden = loadHidden(data.sports.map((sp) => sp.id));
   return (
     <div data-root="" style={{ transform: `translate(${pos.x}px, ${pos.y}px)`, maxHeight: `calc(100vh - ${20 + pos.y}px)` }}>
-      {data.sports.map((sp) =>
-        sp.id === "f1" ? <F1Card sport={sp} tz={tz} key={sp.id} /> : <H2HCard sport={sp} tz={tz} key={sp.id} />
-      )}
+      <Picker sports={data.sports} hidden={hidden} />
+      {data.sports.map((sp) => (
+        <div key={sp.id} data-sport={sp.id} style={{ display: hidden.indexOf(sp.id) >= 0 ? "none" : "block" }}>
+          {sp.id === "f1" ? <F1Card sport={sp} tz={tz} /> : <H2HCard sport={sp} tz={tz} />}
+        </div>
+      ))}
     </div>
   );
 };

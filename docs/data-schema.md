@@ -28,13 +28,18 @@ Event = { title, subtitle, start, time_precision ("exact"|"date"),
 
 Sport entry may also have:
   tables = { <name>: Table }  # F1: last_session (or null), last_race, standings
+  teams = { <abbrev>: TeamCard }  # NHL: followed team + next opponent (desktop)
+    # TeamCard = { code, name, logo, record, points, gp, streak ("W2"), ranks: [ { label, position } ],
+    #   stats: [ { label, value } ], scorers: [ { name, pos, goals, assists, points } ],
+    #   goalie: { name, record, save_pct, gaa } | null,
+    #   recent: [ { date, home, opponent, logo, score ("ours–theirs"), extra ("OT"|"SO"|null), outcome } ] }
   tables_stale (bool; last good copy kept on failure)
   next_round (int, F1 round number of the next race)
   live (F1 live timing tower or null, see f1.md)
   Table = { title, subtitle, rows: [ { pos, code, name, team, color, value, extra, self } ] }
   # F1 last_race value = winner time / gap / "+N Lap(s)" / "DNF", extra = "+pts"; standings value = points, extra = "NW",
   #   change = places moved since the previous round (Jolpica current/{round-1}/driverStandings; also ranking.change)
-  # NHL tables = { division, wildcard }: rows add logo, gp, cut (last playoff spot: 3rd in division / WC2);
+  # NHL tables = { division, wildcard, conference } (conference rows: playoff = bool): rows add logo, gp, cut (last playoff spot: 3rd in division / WC2);
   #   value = points, extra = "W-L-OT", change = places moved since before our last game (see nhl.md).
   # Badminton tables = { <event code e.g. MD/WS>: Table }: BWF world top 10 (one rankingtable call
   #   per followed event); rows add name_zh, logo = flag, team = country, value = points ("95,089"),

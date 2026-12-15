@@ -12,6 +12,9 @@ Read this before touching the Übersicht widget. Sport card details are in the s
   started < 24 h ago (date-only: date == today in `timezone`) with an amber tint +
   "Last 24h"/"Today"/"Live" pill; title shortening ("Grand Prix" → "GP", drop year,
   drop leading all-caps sponsor words) is display-only.
+- Sport picker: the chips above the cards (`Picker`) show/hide each sport; at least one stays on.
+  Hidden ids are saved in localStorage `sports-tracker-hidden` (new sports default to visible).
+  Display only: data for hidden sports is still fetched.
 - Widget auto-collapse: a card collapses to one line unless something is live, starts
   within 48 h, or finished in the last 24 h. The chevron toggles; the manual choice is kept
   (localStorage `sports-tracker-fold`) until the automatic state flips.

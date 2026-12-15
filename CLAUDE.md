@@ -68,6 +68,7 @@ runs from a runtime copy:
   "Starting soon" / "即将开始", not "started". The live job ignores PRE and updates once LIVE.
 - The live job (`fetch.py --live`) calls providers' optional `refresh_live(cfg, subject)` and
   `refresh_live_sport(sport_cfg, entry)`, only makes requests around a game, and writes only on change.
+  It drops its update if `data.json` changed since it was read (else it would undo a full run).
 - The Mac often sleeps through the 30-min runs; short wake windows still run the live job.
 - `extra_outputs` in config (optional, none set): best-effort extra copies of data.json.
   Not needed by the iOS widget, which fetches on the phone.
