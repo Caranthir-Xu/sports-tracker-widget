@@ -106,6 +106,6 @@ All free, no API keys. Most are unofficial and may change without notice.
 | NHL | `api-web.nhle.com` (unofficial NHL API) |
 | Badminton | BWF website's internal API (behind Cloudflare; requested via `curl_cffi`) |
 
-See [CLAUDE.md](CLAUDE.md) for the `data.json` schema, endpoint details and gotchas.
+See [docs/data-schema.md](docs/data-schema.md) for the `data.json` schema, the per-sport notes in [docs/](docs) for endpoints and gotchas, and [CLAUDE.md](CLAUDE.md) for the overview.
 
 For personal use. Not affiliated with Formula 1, the NHL or the BWF.
