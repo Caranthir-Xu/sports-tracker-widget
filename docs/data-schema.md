@@ -39,8 +39,8 @@ Sport entry may also have:
   Table = { title, subtitle, rows: [ { pos, code, name, team, color, value, extra, self } ] }
   # F1 last_race value = winner time / gap / "+N Lap(s)" / "DNF", extra = "+pts"; standings value = points, extra = "NW",
   #   change = places moved since the previous round (Jolpica current/{round-1}/driverStandings; also ranking.change)
-  # NHL tables (desktop) = { <abbrev>: { division, wildcard, conference } }, one set per followed team;
-  #   iOS has a single { division, wildcard } (conference rows: playoff = bool): rows add logo, gp, cut (last playoff spot: 3rd in division / WC2);
+  # NHL tables = { <abbrev>: { division, wildcard, conference } }, one set per followed team
+  #   (conference rows: playoff = bool): rows add logo, gp, cut (last playoff spot: 3rd in division / WC2);
   #   value = points, extra = "W-L-OT", change = places moved since before our last game (see nhl.md).
   # Badminton tables = { <event code e.g. MD/WS>: Table }: BWF world top 10 (one rankingtable call
   #   per followed event); rows add name_zh, logo = flag, team = country, value = points ("95,089"),

@@ -9,4 +9,9 @@ if [ ! -d "$DEST" ]; then
   exit 1
 fi
 cp "$HERE/Sports Data.js" "$HERE/Sports Tracker.js" "$DEST/"
+# Followed teams/players picked on the Mac ("Sports Follow.json").
+RUNTIME="$HOME/Library/Application Support/sports-tracker"
+if [ -x "$RUNTIME/.venv/bin/python" ]; then
+  "$RUNTIME/.venv/bin/python" "$RUNTIME/fetch.py" --sync-phone
+fi
 echo "copied to $DEST (syncs to iPhone in a few seconds)"

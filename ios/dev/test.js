@@ -8,7 +8,7 @@ const mod = load(path.join(ROOT, "ios/Sports Data.js"));
 (async () => {
   const t = Date.now();
   const lite = process.argv.includes("--lite");
-  const d = lite ? await mod.load(CONFIG, { lite: true, force: true }) : await mod.fetchAll(CONFIG, null);
+  const d = lite ? await mod.load(CONFIG, { lite: true, force: true }) : await mod.fetchAll(await mod.followed(CONFIG), null);
   fs.writeFileSync(path.join(__dirname, "out/data.json"), JSON.stringify(d, null, 1));
   console.log("took", (Date.now() - t) / 1000, "s");
   for (const sp of d.sports) for (const s of sp.subjects)

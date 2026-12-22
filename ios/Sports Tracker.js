@@ -247,23 +247,13 @@ function trackImage(track, w) {
   return ctx.getImage();
 }
 
-// Car number on a slanted team-colour plate.
-function plateImage(number, color, h) {
-  const w = Math.round(h * 1.35), sk = Math.round(h * 0.22);
-  const ctx = new DrawContext();
-  ctx.size = new Size(w, h);
-  ctx.opaque = false;
-  ctx.respectScreenScale = true;
-  const p = new Path();
-  p.move(new Point(sk, 0)); p.addLine(new Point(w, 0)); p.addLine(new Point(w - sk, h)); p.addLine(new Point(0, h)); p.closeSubpath();
-  ctx.addPath(p);
-  ctx.setFillColor(new Color(color || "#888888"));
-  ctx.fillPath();
-  ctx.setFont(raceFont(h * 0.72));
-  ctx.setTextColor(Color.white());
-  ctx.setTextAlignedCenter();
-  ctx.drawTextInRect(String(number || ""), new Rect(0, h * 0.08, w, h));
-  return ctx.getImage();
+// A hex colour mixed with white until it is at least `min` bright (0-255) (= desktop lighten).
+function lighten(hex, min) {
+  const n = /^#[0-9a-f]{6}$/i.test(hex || "") ? parseInt(hex.slice(1), 16) : 0x888888;
+  let c = [n >> 16, (n >> 8) & 255, n & 255];
+  const luma = (v) => 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
+  for (let i = 0; i < 20 && luma(c) < min; i++) c = c.map((v) => v + (255 - v) * 0.1);
+  return "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 }
 
 // Official team emblem from Formula 1's image CDN (= desktop teamLogo).
@@ -337,7 +327,7 @@ function bandsBackground(size, bands) {
 }
 
 const BAND_COLORS = (sport) => sport.id === "f1" ? f1Colors(sport) : sport.id === "badminton" ? ["#0e7052", "#0a2a20"]
-  : sport.subjects.length === 1 && sport.subjects[0].color ? [sport.subjects[0].color, "#0c2a2e"] : ["#2a2d35", "#1a1c21"];
+  : sport.subjects.length === 1 && sport.subjects[0].color ? [darken(sport.subjects[0].color, 95), sport.subjects[0].color.toLowerCase() === "#006d75" ? "#0c2a2e" : "#14161a"] : ["#2a2d35", "#1a1c21"];
 
 function addImage(stack, image) {
   const wi = stack.addImage(image);
@@ -382,7 +372,9 @@ async function f1Block(parent, sport, opts) {
     r.setPadding(opts.compact ? 2 : 3, 4, opts.compact ? 2 : 3, 8);
     r.cornerRadius = 6;
     r.backgroundColor = isHot(s.last) ? new Color("#ffb340", 0.18) : new Color(s.color || "#888888", 0.3);
-    addImage(r, plateImage(s.badge, s.color, opts.compact ? 16 : 18));
+    const num = hstack(r); // fixed width, so the names line up
+    num.size = new Size(opts.compact ? 18 : 20, 0);
+    txt(num, s.badge, opts.compact ? 15 : 17, new Color(lighten(s.color, 138)), "race");
     txt(r, s.short, opts.compact ? 14 : 15, C.text, "race");
     const lg = teamLogo(s.team, 48);
     if (lg) { const im = await img(r, lg, opts.compact ? 14 : 16); if (im) im.imageOpacity = 0.55; }
@@ -440,14 +432,23 @@ function streakOf(c) {
   return m ? { code: m[1], n: m[2] } : null;
 }
 
+// Widget background: bright team colours (Penguins gold) darkened until white text is readable.
+function darken(hex, max) {
+  const n = /^#[0-9a-f]{6}$/i.test(hex || "") ? parseInt(hex.slice(1), 16) : 0x2a2d35;
+  const c = [n >> 16, (n >> 8) & 255, n & 255];
+  const k = Math.min(1, max / (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] || 1));
+  return "#" + c.map((v) => Math.round(v * k).toString(16).padStart(2, "0")).join("");
+}
+
 async function nhlBlock(parent, sport, opts) {
   const s = sport.subjects[0];
+  const accent = !s.color || s.color.toLowerCase() === "#006d75" ? C.teal : new Color(lighten(s.color, 205));
   const r = s.ranking;
   const h = hstack(parent, 5);
   await img(h, s.image, 16);
   txt(h, "NHL", 9, C.dim, "bold");
   h.addSpacer();
-  if (r) txt(h, `${r.label} #${r.position} · ${r.points} pts`, 9, C.teal, "bold");
+  if (r) txt(h, `${r.label} #${r.position} · ${r.points} pts`, 9, accent, "bold");
   if (r && r.change) txt(h, r.change > 0 ? `▲${r.change}` : `▼${-r.change}`, 9, new Color(r.change > 0 ? "#30d158" : "#ff6961"), "bold"); // since last game
   if (r && r.note && opts.note) txt(parent, r.note, 9, C.dim);
   parent.addSpacer(3);
@@ -478,7 +479,7 @@ async function nhlBlock(parent, sport, opts) {
     line((r) => txt(r, clock(ev.start), opts.compact ? 15 : 18, C.text, "semi"));
     if (ev.status === "live") line((r) => txt(r, "● LIVE", 9, C.live, "bold"));
     else {
-      line((r) => txt(r, `${relDay(ev, T.en)} · ${countdown(ev)}`, 9, C.teal, "semi"));
+      line((r) => txt(r, `${relDay(ev, T.en)} · ${countdown(ev)}`, 9, accent, "semi"));
     }
     await team(ev.competitors[1], true);
   } else {
@@ -559,7 +560,7 @@ function sportBackground(w, sport) {
   if (sport.id === "f1") { const [a, b] = f1Colors(sport); w.backgroundGradient = gradient(a, 0.85, b, 0.85); return; }
   if (sport.id === "badminton") { w.backgroundGradient = gradient(COURT_GREEN[0], 1, COURT_GREEN[1], 1); return; }
   const c = sport.subjects.length === 1 && sport.subjects[0].color;
-  w.backgroundGradient = c ? gradient(c, 1, "#0c0e10", 1) : gradient("#2a2d35", 1, "#16181d", 1);
+  w.backgroundGradient = c ? gradient(darken(c, 95), 1, "#0c0e10", 1) : gradient("#2a2d35", 1, "#16181d", 1);
 }
 
 // Next thing happening across sports (or within one sport).
@@ -584,7 +585,20 @@ function staleNote(w, data, sports) {
 }
 
 // ---------- widgets per size ----------
+// Widgets have room for this many subjects per sport: the ones playing soonest, in the followed
+// order. The detail page shows everyone.
+const WIDGET_SUBJECTS = { f1: 2, nhl: 1, badminton: 2 };
+function forWidget(data) {
+  const pick = (sp) => {
+    const t = sp.subjects.map((s) => eventTime(s.next));
+    return sp.subjects.map((_, i) => i).sort((a, b) => (t[a] === t[b] ? a - b : t[a] < t[b] ? -1 : 1))
+      .slice(0, WIDGET_SUBJECTS[sp.id] || 2).sort((a, b) => a - b).map((i) => sp.subjects[i]);
+  };
+  return Object.assign({}, data, { sports: data.sports.map((sp) => Object.assign({}, sp, { subjects: pick(sp) })) });
+}
+
 async function smallWidget(data, param) {
+  data = forWidget(data);
   const w = new ListWidget();
   const n = nextUp(data, param);
   if (!n || !n.ev) { txt(w, "Nothing scheduled", 12, C.dim); return w; }
@@ -604,6 +618,7 @@ async function smallWidget(data, param) {
 }
 
 async function mediumWidget(data, param) {
+  data = forWidget(data);
   const sportId = param || (nextUp(data) || {}).sport && nextUp(data).sport.id;
   const sport = data.sports.find((s) => s.id === sportId) || data.sports[0];
   const w = new ListWidget();
@@ -637,6 +652,7 @@ function largeSize() {
 // strip are one background image (stretched by iOS to the real size); content stacks are
 // transparent with heights in the same proportions.
 async function largeWidget(data) {
+  data = forWidget(data);
   const w = new ListWidget();
   w.setPadding(0, 0, 0, 0);
   const size = largeSize();
@@ -661,6 +677,7 @@ async function largeWidget(data) {
 }
 
 function lockScreenWidget(data, param, family) {
+  data = forWidget(data);
   const w = new ListWidget();
   const n = nextUp(data, param);
   if (!n || !n.ev) { txt(w, "—", 12); return w; }
@@ -743,7 +760,7 @@ function f1HTML(sport) {
   for (const s of sport.subjects) {
     const l = s.last, r = s.ranking;
     h += `<div class="driver ${isHot(l) ? "hot" : ""}" style="background:linear-gradient(100deg,${hex2rgba(s.color, .4)},${hex2rgba(s.color, .05)} 70%)">
-      ${teamLogo(s.team) ? `<img class="tlogo" src="${teamLogo(s.team)}">` : ""}<div class="plate" style="background:${s.color || "#888"}"><span class="f1x">${esc(s.badge)}</span></div>
+      ${teamLogo(s.team) ? `<img class="tlogo" src="${teamLogo(s.team)}">` : ""}<div class="num f1x" style="color:${lighten(s.color, 138)}">${esc(s.badge)}</div>
       <div class="who"><b class="f1x">${esc(s.short)}</b><div class="dim">${esc(s.team || "")}</div></div>
       ${(() => { // live position overrides LATEST while a session is on
         const me = live && !live.final && live.rows.find((x) => x.code === s.short);
@@ -829,18 +846,43 @@ function liveClockHTML(lv) {
 // Rank change arrow (+ = up). `zero` shows "–" for no change (tables); chips hide it.
 const chgHTML = (n, zero) => (n == null ? "" : n > 0 ? `<i class="up">▲${n}</i>` : n < 0 ? `<i class="down">▼${-n}</i>` : zero ? "–" : "");
 
+// Division / conference / wild-card tables behind tabs, opened by tapping the rank (= desktop NHLStandings).
+const STANDING_TABS = [["division", "Division"], ["conference", "Conference"], ["wildcard", "Wild Card"]];
+function nhlStandingsHTML(tables, id) {
+  const tabs = STANDING_TABS.filter(([k]) => tables[k]);
+  const table = (t) => `<div class="nsth"><b>${esc(t.title)}</b><span>${esc(t.subtitle || "")}</span></div><div class="nstc"><span class="p">#</span><span class="ab">TEAM</span><span class="nm"></span><span class="cg"></span><span class="gpn">GP</span><span class="rec">W-L-OT</span><span class="pt">PTS</span></div>`
+    + t.rows.map((x) => `<div class="nstr ${x.self ? "me" : ""} ${x.cut ? "cut" : ""}"><span class="p">${x.pos}</span>${x.playoff != null ? `<span class="in">${x.playoff ? "●" : ""}</span>` : ""}<img src="${esc(x.logo || "")}"><span class="ab">${esc(x.code)}</span><span class="nm">${esc(x.name)}</span><span class="cg">${chgHTML(x.change, true)}</span><span class="gpn">${x.gp}</span><span class="rec">${esc(x.extra)}</span><span class="pt">${esc(x.value)}</span></div>`).join("");
+  return `<div class="gd" id="${id}"><div class="ntabs">${tabs.map(([k, label], i) => `<span class="${i ? "" : "on"}" onclick="nt(this,${i})">${label}</span>`).join("")}</div>${tabs.map(([k], i) => `<div class="ntab ${i ? "" : "on"}">${table(tables[k])}</div>`).join("")}</div>`;
+}
+
+// Team card: recent games, season stats and leaders, opened by tapping a team (= desktop TeamCard).
+function teamCardHTML(t, id) {
+  const player = (pos, name, line) => `<div class="tcp"><span class="ps">${esc(pos)}</span><span class="nm">${esc(name)}</span><span class="ln">${esc(line)}</span></div>`;
+  return `<div class="gd tc" id="${id}"><div class="tch"><img src="${esc(t.logo || "")}"><div class="who"><b>${esc(t.name)}</b><span>${esc(t.record)} · ${t.points} pts · ${t.gp} GP</span></div>${t.streak ? `<em class="streak ${t.streak.replace(/\d+/, "")}">${esc(t.streak)}</em>` : ""}</div>
+    <div class="tcr">${t.ranks.map((x) => `<span>${esc(x.label)} <b>#${x.position}</b></span>`).join("")}</div>
+    ${t.recent.length ? `<div class="gdh">Last ${t.recent.length} games</div>` : ""}${t.recent.map((g) => `<div class="tcg"><span class="d">${g.date.split("-").slice(1).map(Number).join("/")}</span><span class="at">${g.home ? "vs" : "@"}</span><img src="${esc(g.logo || "")}"><span class="op">${esc(g.opponent)}</span>${g.extra ? `<span class="ex">${esc(g.extra)}</span>` : ""}<b>${esc(g.score)}</b><span class="wl ${g.outcome}">${g.outcome === "win" ? "W" : "L"}</span></div>`).join("")}
+    <div class="gdh">Season</div><div class="tcs">${t.stats.map((x) => `<div>${esc(x.value)}<span>${esc(x.label)}</span></div>`).join("")}</div>
+    ${t.scorers.length || t.goalie ? `<div class="gdh">Leaders</div>` : ""}${t.scorers.map((p) => player(p.pos, p.name, `${p.goals}G ${p.assists}A · ${p.points} pts`)).join("")}${t.goalie ? player("G", t.goalie.name, `${t.goalie.record} · ${t.goalie.save_pct} · ${t.goalie.gaa} GAA`) : ""}</div>`;
+}
+
 function nhlHTML(sport) {
-  const s = sport.subjects[0];
+  // One team: its colour is the card theme. Several: blend the first two.
+  const colors = sport.subjects.map((s) => s.color || "#006d75");
+  const bg = colors.length > 1 ? `linear-gradient(150deg,${hex2rgba(colors[0], .7)},rgba(12,14,16,.8) 50%,${hex2rgba(colors[1], .6)})`
+    : `linear-gradient(160deg,${hex2rgba(colors[0], .8)},rgba(12,14,16,.8) 75%)`;
+  return `<section class="card nhl" style="background:${bg}"><h6>NHL</h6>${sport.subjects.map((s) => nhlTeamHTML(s, sport)).join("")}</section>`;
+}
+
+function nhlTeamHTML(s, sport) {
   const r = s.ranking, n = s.next, l = s.last;
-  let h = `<section class="card nhl" style="background:linear-gradient(160deg,${hex2rgba(s.color || "#006d75", .8)},rgba(12,14,16,.8) 75%)"><h6>NHL</h6>`;
-  const tables = sport.tables || {};
-  h += `<div class="subj"><div class="sh"><img src="${esc(s.image || "")}"><b>${esc(s.name)}</b>${r ? `<span class="rank ${tables.division ? "tap" : ""}" ${tables.division ? `onclick="gd('nst')"` : ""}>${esc(r.label)} <b>#${r.position}</b>${chgHTML(r.change)}</span>` : ""}</div>${r && r.note ? `<div class="note">${esc(r.note)}</div>` : ""}`;
-  // Standings (division + wild card), opened by tapping the rank.
-  if (tables.division) {
-    const tbl = (t) => `<div class="nsth"><b>${esc(t.title)}</b><span>${esc(t.subtitle || "")}</span></div><div class="nstc"><span class="p">#</span><span class="ab">TEAM</span><span class="nm"></span><span class="cg"></span><span class="gpn">GP</span><span class="rec">W-L-OT</span><span class="pt">PTS</span></div>`
-      + t.rows.map((x) => `<div class="nstr ${x.self ? "me" : ""} ${x.cut ? "cut" : ""}"><span class="p">${x.pos}</span><img src="${esc(x.logo || "")}"><span class="ab">${esc(x.code)}</span><span class="nm">${esc(x.name)}</span><span class="cg">${chgHTML(x.change, true)}</span><span class="gpn">${x.gp}</span><span class="rec">${esc(x.extra)}</span><span class="pt">${esc(x.value)}</span></div>`).join("");
-    h += `<div class="gd" id="nst">${tbl(tables.division)}${tables.wildcard ? tbl(tables.wildcard) : ""}</div>`;
-  }
+  const tables = (sport.tables || {})[s.short], teams = sport.teams || {};
+  const id = (k) => `${k}_${esc(s.short)}`; // panels are per followed team
+  const own = teams[s.short];
+  // Accents in a light tint of the team colour (= desktop accentVars).
+  const ac = !s.color || s.color.toLowerCase() === "#006d75" ? "#5fd3da" : lighten(s.color, 175);
+  let h = `<div class="subj" style="--ac:${ac};--acb:${hex2rgba(ac, .16)}"><div class="sh"><img src="${esc(s.image || "")}"><b>${own ? `<span class="tl" onclick="gd('${id("own")}')">${esc(s.name)}</span>` : esc(s.name)}</b>${r ? `<span class="rank ${tables ? "tap" : ""}" ${tables ? `onclick="gd('${id("nst")}')"` : ""}>${esc(r.label)} <b>#${r.position}</b>${chgHTML(r.change)}</span>` : ""}</div>${r && r.note ? `<div class="note">${esc(r.note)}</div>` : ""}`;
+  if (tables) h += nhlStandingsHTML(tables, id("nst"));
+  if (own) h += teamCardHTML(own, id("own"));
   if (n && n.competitors) {
     const [a, b] = n.competitors, live = n.status === "live", lv = n.live || {};
     const sit = live && lv.situation;
@@ -849,24 +891,28 @@ function nhlHTML(sport) {
       const tag = sit && sit.team === c.short
         ? `<em class="streak pp">${esc(sit.label)}${sit.seconds != null ? " " + liveClockHTML({ seconds: sit.seconds, as_of: lv.as_of, running: lv.running, intermission: lv.intermission }) : ""}</em>`
         : st ? `<em class="streak ${st.code}">${st.code}${st.n}</em>` : "";
-      return `<div class="team"><img src="${esc(c.logo || "")}"><b>${esc(c.short)}</b>${c.record ? `<span>${esc(c.record)}</span>` : ""}${tag}</div>`;
+      const card = teams[c.short] ? id(c.self ? "own" : "opp") : null;
+      return `<div class="team" ${card ? `onclick="event.stopPropagation();gd('${card}')"` : ""}><img src="${esc(c.logo || "")}"><b>${card ? `<span class="tl">${esc(c.short)}</span>` : esc(c.short)}</b>${c.record ? `<span>${esc(c.record)}</span>` : ""}${tag}</div>`;
     };
     const mid = live
       ? `<div class="mid"><b class="ls">${a.score || 0}<i>:</i>${b.score || 0}</b><span class="lst"><u></u>${esc(lv.intermission ? `${lv.period} INT` : lv.period || "LIVE")}${!lv.intermission && (lv.seconds != null || lv.clock) ? ` · ${liveClockHTML(lv)}` : ""}</span>${lv.sog ? `<em>SOG ${lv.sog.away}–${lv.sog.home}${sit ? " · " + esc(sit.strength) : ""}</em>` : ""}</div>`
       : `<div class="mid"><b>${esc(clock(n.start))}</b><span>${esc(relDay(n, T.en) + " · " + countdown(n))}</span><em>${esc(shortTitle(n.title))}</em></div>`;
-    h += `<div class="matchup rinkbox ${!live && isHot(n) ? "hot" : ""}" ${live && n.detail ? `onclick="gd('gd_next')"` : ""}>${RINK_SVG}${team(a)}${mid}${team(b)}</div>${live ? gameDetailHTML(n, "gd_next") : ""}`;
+    h += `<div class="matchup rinkbox ${!live && isHot(n) ? "hot" : ""}" ${live && n.detail ? `onclick="gd('${id("gd_next")}')"` : ""}>${RINK_SVG}${team(a)}${mid}${team(b)}</div>`;
+    const opp = teams[(a.self ? b : a).short];
+    if (opp) h += teamCardHTML(opp, id("opp"));
+    if (live) h += gameDetailHTML(n, id("gd_next"));
   }
   if (l && l.competitors) {
     const [a, b] = l.competitors, o = (l.result || {}).outcome;
     const suffix = ((l.result || {}).summary || "").match(/\b(OT|SO)\b/);
     const lose = (c) => (c.winner === false ? "lose" : "");
     h += `<div class="lh">LAST${isHot(l) ? `<span class="pill">Last 24h</span>` : ""}</div>
-      <div class="sbx ${isHot(l) ? "hot" : ""}" onclick="gd('gd_last')"><div class="side ${lose(a)}"><img src="${esc(a.logo || "")}"><b>${esc(a.short)}</b><strong>${a.score}</strong></div>
+      <div class="sbx ${isHot(l) ? "hot" : ""}" onclick="gd('${id("gd_last")}')"><div class="side ${lose(a)}"><img src="${esc(a.logo || "")}"><b>${esc(a.short)}</b><strong>${a.score}</strong></div>
       <div class="fin"><span>FINAL${suffix ? "/" + suffix[1] : ""}</span><em>${esc(relDay(l, T.en))}</em></div>
-      <div class="side home ${lose(b)}"><strong>${b.score}</strong><b>${esc(b.short)}</b><img src="${esc(b.logo || "")}"></div>${o ? `<span class="wl ${o}">${o === "win" ? "W" : "L"}</span>` : ""}${l.detail ? `<span class="tog">▾</span>` : ""}</div>${gameDetailHTML(l, "gd_last")}`;
+      <div class="side home ${lose(b)}"><strong>${b.score}</strong><b>${esc(b.short)}</b><img src="${esc(b.logo || "")}"></div>${o ? `<span class="wl ${o}">${o === "win" ? "W" : "L"}</span>` : ""}${l.detail ? `<span class="tog">▾</span>` : ""}</div>${gameDetailHTML(l, id("gd_last"))}`;
   }
   if (s.stale) h += `<div class="stale">⚠ Couldn't refresh, showing older data</div>`;
-  return h + "</div></section>";
+  return h + "</div>";
 }
 
 // Badminton detail extras (same design as the desktop card).
@@ -977,7 +1023,7 @@ function detailHTML(data, focus) {
   .strip b{display:block;font-size:12px}.strip span{font-size:10px;color:rgba(255,255,255,.6)}.strip em{display:block;font-size:9px;font-style:normal;color:rgba(255,255,255,.75)}
   .strip .done{opacity:.55}.strip .next{background:rgba(255,255,255,.18)}
   .driver{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 6px;border-radius:10px;margin-top:6px}
-  .plate{width:40px;height:32px;display:flex;align-items:center;justify-content:center;transform:skewX(-12deg);border-radius:3px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.25)}.driver{position:relative;overflow:hidden}.driver>:not(.tlogo){position:relative;z-index:1}.driver .tlogo{position:absolute;left:46%;top:50%;height:150%;transform:translate(-50%,-50%) rotate(-8deg);opacity:.2;pointer-events:none}.plate span{transform:skewX(12deg);font-size:22px}
+  .num{width:36px;text-align:center;font-size:26px}.driver{position:relative;overflow:hidden}.driver>:not(.tlogo){position:relative;z-index:1}.driver .tlogo{position:absolute;left:46%;top:50%;height:150%;transform:translate(-50%,-50%) rotate(-8deg);opacity:.2;pointer-events:none}
   .who{flex:1}.driver .who b{font-size:21px}.stat{width:68px;text-align:right}.stat i{display:block;font-size:8px;font-style:normal;color:rgba(255,255,255,.45)}.stat b{display:block;font-size:24px}.stat span{display:block;font-size:10px;color:rgba(255,255,255,.5)}
   .stat.tap i{border-bottom:1px dotted rgba(255,255,255,.4);display:inline-block}
   .f1t.lvt{display:block}.lvt .flag{margin-left:7px;padding:1px 6px;border-radius:3px;font-size:10px;font-style:normal;vertical-align:1px;animation:f1flag 1.2s ease-in-out infinite}.lvt .flag.yel{background:#ffd400;color:#111}.lvt .flag.red{background:#ff2a1f;color:#fff}@keyframes f1flag{50%{opacity:.55}}.lvt .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ff453a;box-shadow:0 0 6px #ff453a;vertical-align:2px;text-decoration:none}.f1t-r.out{opacity:.4}.f1t-r .pit{font-style:normal;font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;background:rgba(255,255,255,.85);color:#111}.stat i.lv{color:#ff453a}.lvt .fin{font-style:normal;font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.85);color:#111;vertical-align:1px}
@@ -1039,13 +1085,23 @@ function detailHTML(data, focus) {
   .nstr{display:flex;align-items:center;gap:7px;height:26px;padding:0 7px;border-radius:7px;font-size:13px}.nstr img{width:20px;height:20px;object-fit:contain}
   .nstr.me{background:rgba(95,211,218,.16);box-shadow:inset 3px 0 0 #5fd3da;font-weight:700}.nstr.cut{box-shadow:0 1px 0 rgba(255,69,58,.6);margin-bottom:2px}.nstr.me.cut{box-shadow:inset 3px 0 0 #5fd3da,0 1px 0 rgba(255,69,58,.6)}
   .nstr .p,.nstc .p{width:16px;text-align:right;color:rgba(255,255,255,.5)}.nstr .ab{width:34px;font-weight:700}.nstr .nm,.nstc .nm{flex:1;min-width:0;color:rgba(255,255,255,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .nstr .gpn,.nstc .gpn{width:22px;text-align:right;color:rgba(255,255,255,.5)}.nstr .rec,.nstc .rec{width:62px;flex:none;text-align:right;white-space:nowrap;color:rgba(255,255,255,.6)}.nstr .pt,.nstc .pt{width:26px;text-align:right;font-weight:700}
+  .nstr .gpn,.nstc .gpn{width:22px;text-align:right;color:rgba(255,255,255,.5)}.nstr .rec,.nstc .rec{width:56px;flex:none;text-align:right;white-space:nowrap;color:rgba(255,255,255,.6)}.nstr .pt,.nstc .pt{width:26px;text-align:right;font-weight:700}
+  .card.nhl .nstr,.card.nhl .nstc{gap:5px;padding:0 5px}.card.nhl .nstr .cg,.card.nhl .nstc .cg{width:19px}
+  .card.nhl .note,.card.nhl .mid span:not(.lst){color:var(--ac)}.card.nhl .rank.tap b{border-bottom-color:var(--ac)}.card.nhl .nstr.me{background:var(--acb);box-shadow:inset 3px 0 0 var(--ac)}.card.nhl .nstr.me.cut{box-shadow:inset 3px 0 0 var(--ac),0 1px 0 rgba(255,69,58,.6)}
+  .tl,.team b .tl{display:inline;color:inherit!important;font-size:inherit;border-bottom:1px dotted rgba(255,255,255,.45)}
+  .ntabs{display:flex;gap:3px;margin-bottom:9px;padding:3px;border-radius:10px;background:rgba(255,255,255,.07)}.ntabs span{flex:1;padding:6px 0;border-radius:8px;text-align:center;font-size:12px;font-weight:700;color:rgba(255,255,255,.5)}.ntabs .on{color:#fff;background:var(--acb)}.ntab{display:none}.ntab.on{display:block}
+  .nstr .in{width:6px;flex:none;margin-right:-3px;font-size:8px;color:var(--ac)}
+  .tch{display:flex;align-items:center;gap:9px}.tch img{width:34px;height:34px;object-fit:contain}.tch .who b{display:block;font-size:14px}.tch .who span{font-size:12px;color:rgba(255,255,255,.55)}.tch .streak{margin:0}
+  .tcr{display:flex;gap:6px;margin-top:9px}.tcr span{flex:1;padding:4px 0;border-radius:8px;text-align:center;font-size:11px;color:rgba(255,255,255,.55);background:rgba(255,255,255,.05)}.tcr b{color:#fff}
+  .tcg{display:flex;align-items:center;gap:8px;height:26px;font-size:13px}.tcg .d{width:38px;font-size:11px;color:rgba(255,255,255,.45)}.tcg .at{width:14px;text-align:center;font-size:11px;color:rgba(255,255,255,.45)}.tcg img{width:20px;height:20px;object-fit:contain}.tcg .op{flex:1;font-weight:700}.tcg .ex{font-size:10px;color:rgba(255,255,255,.45)}.tcg .wl{width:12px;text-align:center}
+  .tcs{display:flex;flex-wrap:wrap;row-gap:8px}.tcs div{width:33.33%;text-align:center;font-size:14px;font-weight:700}.tcs span{display:block;font-size:10px;font-weight:500;color:rgba(255,255,255,.45)}
+  .tcp{display:flex;align-items:center;gap:8px;height:22px;font-size:13px}.tcp .ps{width:12px;font-size:10px;color:rgba(255,255,255,.45)}.tcp .nm{font-weight:600}.tcp .ln{font-size:11px;color:rgba(255,255,255,.6)}
   .stale{margin-top:6px;font-size:11px;color:#ffb340}.foot{text-align:center;font-size:11px;color:rgba(255,255,255,.35)}`;
   const order = data.sports.slice().sort((a, b) => (a.id === focus ? -1 : b.id === focus ? 1 : 0));
   const body = order.map((sp) => (sp.id === "f1" ? f1HTML(sp) : sp.id === "nhl" ? nhlHTML(sp) : h2hHTML(sp))).join("");
   const age = Math.round((Date.now() - Date.parse(data.generated_at)) / 60000);
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head>
-    <body>${body}<script>setInterval(function(){document.querySelectorAll('[data-live-clock]').forEach(function(e){var s=+e.dataset.sec;if(e.dataset.running==='1')s=Math.max(0,Math.round(s-(Date.now()-Date.parse(e.dataset.asof))/1000));e.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')})},1000);function gd(id){var e=document.getElementById(id);if(e)e.classList.toggle('open')}function tbl(k){document.querySelectorAll('.f1t').forEach(function(t){t.classList.toggle('open',t.id==='t_'+k&&!t.classList.contains('open'))})}</script><div class="foot">Updated ${age < 1 ? "just now" : age + " min ago"}</div></body></html>`;
+    <body>${body}<script>setInterval(function(){document.querySelectorAll('[data-live-clock]').forEach(function(e){var s=+e.dataset.sec;if(e.dataset.running==='1')s=Math.max(0,Math.round(s-(Date.now()-Date.parse(e.dataset.asof))/1000));e.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')})},1000);function nt(e,i){var p=e.closest('.gd');['.ntabs span','.ntab'].forEach(function(q){p.querySelectorAll(q).forEach(function(x,k){x.classList.toggle('on',k===i)})})}function gd(id){var e=document.getElementById(id);if(e)e.classList.toggle('open')}function tbl(k){document.querySelectorAll('.f1t').forEach(function(t){t.classList.toggle('open',t.id==='t_'+k&&!t.classList.contains('open'))})}</script><div class="foot">Updated ${age < 1 ? "just now" : age + " min ago"}</div></body></html>`;
 }
 
 // ---------- main ----------
@@ -1061,7 +1117,7 @@ const param = ((args.widgetParameter || (args.queryParameters || {}).sport || ""
 if (config.runsInWidget) {
   let w;
   try {
-    // Full (lite) refresh every 15 min; in between, a live game only patches its score/clock.
+    // Lite refresh every 15 min, or at once when the Mac's followed list changed.
     const data = await DATA.load(CONFIG, { maxAgeMin: REFRESH_MIN, lite: true });
     TZ = data.timezone || TZ;
     w = await buildWidget(data, config.widgetFamily, param);

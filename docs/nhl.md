@@ -6,7 +6,7 @@ Read this before touching `providers/nhl.py`, the NHL card or the iOS `nhl*` cod
 | Sport | Source | Used for | Notes |
 |---|---|---|---|
 | NHL | `api-web.nhle.com/v1` | `club-schedule-season/{TEAM}/now`, `standings/now`, `gamecenter/{id}/landing` (goals, shootout, SOG, three stars) | Unofficial, undocumented, no key. |
-| NHL | `api.nhle.com/stats/rest/en/team/summary` | power play, penalty kill, shots per game on the team card | All 32 teams in one call; optional (those stats are left out on failure). |
+| NHL | `gamecenter/{id}/right-rail` of the next game, `club-stats/{team}/now` | season power play / penalty kill (`teamSeasonStats`); leaders and shots per game on the team card | Optional (left out on failure). `api.nhle.com/stats/rest` was used before; since Dec 2026 it answers 400 "Unsupported request". |
 
 ## Live mode
 - NHL live mode: `fetch.py --live` calls providers' optional `refresh_live(cfg, subject)`.
@@ -31,7 +31,7 @@ Read this before touching `providers/nhl.py`, the NHL card or the iOS `nhl*` cod
   followed team's last regular-season game (`standings/{date}` = end of that US date, one extra call)
   minus the position now (+ = up; division rank for the chip/division table, wild-card rank for the
   wild-card table). Shown as ▲/▼ on the rank chip, a column in the standings tables, and on the iOS
-  widget header (only when non-zero). iOS caches each past day's standings on disk (`nhl_standings_<date>.json`).
+  widget header (only when non-zero). iOS caches each past day's standings on disk (`nhl_ranks_<date>.json`).
 - Post-game standings: the NHL updates standings/now a few minutes after the final horn, so a
   run right after a game can still have the old record. `fetch_subject` sets `ranking.pending`
   when standings GP < regular-season games final in the schedule; while pending (≤ 8 h after
@@ -54,11 +54,12 @@ Read this before touching `providers/nhl.py`, the NHL card or the iOS `nhl*` cod
 - Any number of teams can be followed: `tables` is keyed by team, so each gets its own division,
   conference and wild-card tables. `TEAM_COLOURS` holds the card colours (the API has none).
 
-## Team cards (desktop only so far)
+## Team cards
 - Clicking our team name in the header or the next opponent's side of the matchup toggles its
   `TeamCard`: division/conference/league rank, last 5 games (no preseason), season stats, top 3
   scorers and the most-used goalie. In a live matchup the rest of the rink still opens `GameDetail`.
 - Data = sport entry `teams` (`_team_cards`: followed teams + their next opponents), built in `fetch_sport`,
   so it refreshes on full runs and when a game goes final. A card that fails is returned as None and
   `fetch.py` `update_sport` keeps the previous one.
-- The iOS port has neither the team cards nor the conference table yet.
+- iOS has the same cards and tabs on the detail page (`nhlTeamCard` / `nhlTables` in Sports Data.js,
+  `teamCardHTML` / `nhlStandingsHTML`). There a card that fails is just not tappable.

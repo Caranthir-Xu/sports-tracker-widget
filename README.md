@@ -99,8 +99,9 @@ and lock screen; tapping a widget opens an interactive detail page.
 3. Add a Scriptable widget, choose script **Sports Tracker**, and optionally set the
    parameter to `f1`, `nhl` or `badminton` (empty = whatever is coming up next).
 
-Edit `CONFIG` at the top of `Sports Tracker.js` to change who you follow; picks made on the Mac do not
-carry over to the phone.
+Teams and players picked on the Mac carry over to the phone through iCloud (one way), the next time the
+widget refreshes or you open the detail page. Widgets show the ones playing soonest; the detail page
+shows all of them. Without a Mac, edit `CONFIG` at the top of `Sports Tracker.js`.
 
 ## Configuration
 

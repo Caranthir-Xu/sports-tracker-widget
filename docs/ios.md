@@ -9,15 +9,23 @@ Read this before touching `ios/`. Sport-specific iOS notes are in the sport's ow
   25 s timeout per subject. Track outlines cached as `track_<key>_<year>.json`. Badminton Chinese
   names are fetched from this repo's raw `providers/badminton_names_zh.yaml` (cached 1 day).
 - BWF does NOT block Apple's URL stack (tested with URLSession), unlike urllib/curl/Node.
-- `Sports Tracker.js` — the widget: `CONFIG` at top (mirror of config.yaml); widget parameter
+- `Sports Tracker.js` — the widget: `CONFIG` at top (mirror of config.yaml); followed subjects can come from the Mac (below); widget parameter
   `f1|nhl|badminton|empty`; families small / medium / large / accessory*. NHL logos are swapped
   to ESPN PNGs (`ESPN_NHL` code map). Tap → `scriptable:///run/...?view=detail` → WebView detail
   page (native `<details>` for the candidate lists). Running it in the app shows a preview menu.
+- Followed subjects: the Mac's `fetch.py --sync-phone` (run by `--select` and `ios/install.sh`) writes
+  `Sports Follow.json` ({updated_at, sports: {id: [subject cfg]}}) into Scriptable's iCloud folder.
+  `followed()` in Sports Data.js puts it over `CONFIG` on every load; without iCloud it uses the last
+  list read (local `follow.json`), then `CONFIG`. A list that differs from the cached data refetches at
+  once instead of waiting for the 15 min. One way only: nothing can be picked on the phone.
+- Widgets show at most `WIDGET_SUBJECTS` per sport (F1 2, NHL 1, badminton 2), those playing soonest
+  (`forWidget`); the detail page shows everyone.
+- NHL widget colours: bright team colours are darkened (`darken`) so white text stays readable.
 - Install/update: `./ios/install.sh` copies both files to
   `~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents`.
 - Testing without a phone (`ios/dev/`, Node = Übersicht's bundled `node-arm64`):
   `node ios/dev/test.js` runs `Sports Data.js` with Scriptable shims (BWF via `cffi.py`, since
-  Node is blocked) → `ios/dev/out/data.json`, compare with the Mac's data.json;
+  Node is blocked; put a `Sports Follow.json` in `ios/dev/out/icloud/` to test picks) → `ios/dev/out/data.json`, compare with the Mac's data.json;
   `node ios/dev/widgetmock.js` renders every widget size + the detail page to `ios/dev/out/www/`.
   NHL detail/live (`nhlDetail`, `nhlLive`), NHL standings tables (`nhlSport`, detail page: tap the
   rank) and badminton match detail (`dayRow`, `matchDetail`) are ported to iOS. iOS widgets: NHL matchup has a DrawContext rink as stack `backgroundImage`, last game
@@ -39,8 +47,8 @@ Read this before touching `ios/`. Sport-specific iOS notes are in the sport's ow
 - After installing, iOS keeps showing each home-screen widget's old snapshot until it refreshes
   (each widget separately; re-pick the script in Edit Widget to force it).
 - F1 on iOS mirrors the desktop racing style. Widgets can't slant text, so they use
-  `raceFont()` (HelveticaNeue-CondensedBlack) upright, and draw the slanted number plate
-  (`plateImage`) and start lights (`lightsImage`) with DrawContext. The detail page (HTML) uses the same CSS as the
+  `raceFont()` (HelveticaNeue-CondensedBlack) upright, show car numbers in a readable tint of the
+  team colour (`lighten`), and draw the start lights (`lightsImage`) with DrawContext. The detail page (HTML) uses the same CSS as the
   desktop, including the timing-tower tables toggled by tapping LATEST / STANDINGS (`tbl()`).
   `Sports Data.js` has `f1Sport()` (= Python `fetch_sport`) for `tables` + `next_round`.
 - Large widget = three full-bleed colour bands; medium F1 has the chequered strip. Bands, the

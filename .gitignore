@@ -3,5 +3,6 @@ __pycache__/
 data.json
 selection.json
 catalog.json
+logs/
 *.tmp
 cache/

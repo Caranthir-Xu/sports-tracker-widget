@@ -24,7 +24,8 @@ Put new details in the matching doc, not here; correct outdated lines instead of
 
 ## Layout
 - `config.yaml` — default followed subjects, display order, timezone; picks made in the desktop
-  widget (`selection.json`, runtime folder only) replace a sport's subjects, see `docs/desktop.md`
+  widget (`selection.json`, runtime folder only) replace a sport's subjects and are synced to the
+  phone, see `docs/desktop.md`, `docs/ios.md`
 - `fetch.py` — runs every provider, stale fallback, atomic write of `data.json`
 - `providers/<sport>.py` — one module per sport, each exposes
   `fetch_subject(subject_cfg) -> {"ranking", "next", "last"}` and raises on failure;

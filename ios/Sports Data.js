@@ -22,6 +22,30 @@ function readJSON(name) {
 }
 function writeJSON(name, obj) { fm.writeString(file(name), JSON.stringify(obj)); }
 
+// ---------- followed subjects picked on the Mac ----------
+// The Mac's fetch.py writes "Sports Follow.json" into Scriptable's iCloud folder:
+// { updated_at, sports: { f1: [subject cfg], nhl: [...], badminton: [...] } }.
+const FOLLOW_FILE = "Sports Follow.json";
+
+// `config` with the Mac's picks in place; the last picks read when iCloud is unavailable,
+// and the script's own CONFIG when there never were any.
+async function followed(config) {
+  let picks = null;
+  try {
+    const cloud = FileManager.iCloud();
+    const path = cloud.joinPath(cloud.documentsDirectory(), FOLLOW_FILE);
+    if (cloud.fileExists(path)) {
+      await withTimeout(cloud.downloadFileFromiCloud(path), 5000);
+      picks = JSON.parse(cloud.readString(path)).sports;
+      writeJSON("follow.json", picks);
+    }
+  } catch (e) { picks = null; } // iCloud off, not downloaded yet or half-written
+  picks = picks || readJSON("follow.json") || {};
+  return Object.assign({}, config, { sports: config.sports.map((sp) =>
+    (Array.isArray(picks[sp.id]) && picks[sp.id].length ? Object.assign({}, sp, { subjects: picks[sp.id] }) : sp)) });
+}
+const subjectIds = (sports) => sports.map((sp) => `${sp.id}:${sp.subjects.map((s) => s.id).join()}`).join("|");
+
 const memo = {}; // per-run cache, so shared calls (standings, calendar) run once
 // Widget runs fetch "lite": skip data only the detail page shows (goal/rally detail, draw paths,
 // F1 tables). Widgets have tight memory/time limits; a killed run leaves iOS showing an old snapshot.
@@ -667,7 +691,7 @@ const FINISHED = ["OFF", "FINAL"];
 const nhlStandings = async () => (await getJSON(`${NHL}/standings/now`)).standings;
 const nhlTeam = async (abbrev) => (await nhlStandings()).find((t) => t.teamAbbrev.default === abbrev);
 
-// {abbrev: [divisionSequence, wildcardSequence]} at the end of the day before `team`'s last
+// {abbrev: [divisionSequence, wildcardSequence, conferenceSequence]} at the end of the day before `team`'s last
 // regular-season game (= Python _before_last_game), so changes show what that game did.
 // A past day's standings never change, so they are cached on disk by date.
 async function nhlBeforeLastGame(team) {
@@ -676,12 +700,12 @@ async function nhlBeforeLastGame(team) {
     .sort((a, b) => a.startTimeUTC.localeCompare(b.startTimeUTC));
   if (!done.length) return null;
   const day = iso(Date.parse(done[done.length - 1].gameDate + "T12:00:00Z") - DAY).slice(0, 10);
-  const file = `nhl_standings_${day}.json`;
+  const file = `nhl_ranks_${day}.json`;
   let map = readJSON(file);
   if (!map) {
     try {
       map = {};
-      (await getJSON(`${NHL}/standings/${day}`)).standings.forEach((t) => { map[t.teamAbbrev.default] = [t.divisionSequence, t.wildcardSequence || null]; });
+      (await getJSON(`${NHL}/standings/${day}`)).standings.forEach((t) => { map[t.teamAbbrev.default] = [t.divisionSequence, t.wildcardSequence || null, t.conferenceSequence]; });
       writeJSON(file, map);
     } catch (e) { return null; } // change is optional
   }
@@ -862,26 +886,97 @@ async function nhlSubject(subj) {
   };
 }
 
-// Division standings + conference wild-card race (= Python nhl.fetch_sport). Detail page only.
-async function nhlSport(sportCfg) {
-  if (LITE) return {};
-  const team = sportCfg.subjects[0].abbrev;
+// Standings around one team (= Python _tables). Conference order doesn't decide who qualifies,
+// so those rows carry `playoff` instead of `cut`.
+async function nhlTables(team) {
   const me = await nhlTeam(team);
-  if (!me) return {};
+  if (!me) return null;
   const rows = await nhlStandings();
   const before = await nhlBeforeLastGame(team).catch(() => null);
-  const row = (t, pos, cut, i) => ({
+  const row = (t, pos, i, extra) => Object.assign({
     pos, code: t.teamAbbrev.default, name: t.teamCommonName.default,
     logo: (t.teamLogo || "").replace("_light.svg", "_dark.svg") || null, team: null, color: null,
     value: String(t.points), extra: `${t.wins}-${t.losses}-${t.otLosses}`, gp: t.gamesPlayed,
-    self: t.teamAbbrev.default === team, cut, change: nhlChange(before, t.teamAbbrev.default, i, pos),
-  });
-  const div = rows.filter((t) => t.divisionName === me.divisionName).sort((a, b) => a.divisionSequence - b.divisionSequence);
-  const wc = rows.filter((t) => t.conferenceName === me.conferenceName && t.wildcardSequence).sort((a, b) => a.wildcardSequence - b.wildcardSequence);
-  return { tables: {
-    division: { title: `${me.divisionName} Division`, subtitle: "Top 3 make the playoffs", rows: div.map((t) => row(t, t.divisionSequence, t.divisionSequence === 3, 0)) },
-    wildcard: { title: `${me.conferenceName} Wild Card`, subtitle: "Top 2 make the playoffs", rows: wc.map((t) => row(t, t.wildcardSequence, t.wildcardSequence === 2, 1)) },
-  } };
+    self: t.teamAbbrev.default === team, cut: false, change: nhlChange(before, t.teamAbbrev.default, i, pos),
+  }, extra);
+  const by = (k) => (a, b) => a[k] - b[k];
+  const div = rows.filter((t) => t.divisionName === me.divisionName).sort(by("divisionSequence"));
+  const conf = rows.filter((t) => t.conferenceName === me.conferenceName).sort(by("conferenceSequence"));
+  const wc = conf.filter((t) => t.wildcardSequence).sort(by("wildcardSequence"));
+  const inPlayoffs = (t) => t.divisionSequence <= 3 || t.wildcardSequence === 1 || t.wildcardSequence === 2;
+  return {
+    division: { title: `${me.divisionName} Division`, subtitle: "Top 3 make the playoffs", rows: div.map((t) => row(t, t.divisionSequence, 0, { cut: t.divisionSequence === 3 })) },
+    conference: { title: `${me.conferenceName} Conference`, subtitle: "● in a playoff spot", rows: conf.map((t) => row(t, t.conferenceSequence, 2, { playoff: inPlayoffs(t) })) },
+    wildcard: { title: `${me.conferenceName} Wild Card`, subtitle: "Top 2 make the playoffs", rows: wc.map((t) => row(t, t.wildcardSequence, 1, { cut: t.wildcardSequence === 2 })) },
+  };
+}
+
+// Record, rankings, season stats, leaders and recent games of one team (= Python _team_card).
+async function nhlTeamCard(team) {
+  const t = await nhlTeam(team);
+  if (!t) return null;
+  const sched = await getJSON(`${NHL}/club-schedule-season/${team}/now`);
+  const next = sched.games.slice().sort((a, b) => a.startTimeUTC.localeCompare(b.startTimeUTC)).find((g) => UPCOMING.includes(g.gameState));
+  const [rail, club] = await Promise.all([
+    next ? getJSON(`${NHL}/gamecenter/${next.id}/right-rail`).catch(() => ({})) : {}, // optional: season PP% / PK%
+    getJSON(`${NHL}/club-stats/${team}/now`).catch(() => ({})), // optional
+  ]);
+  const games = sched.games.filter((g) => FINISHED.includes(g.gameState) && (g.gameType === 2 || g.gameType === 3))
+    .sort((a, b) => a.startTimeUTC.localeCompare(b.startTimeUTC));
+  const sides = (g) => (g.homeTeam.abbrev === team ? [g.homeTeam, g.awayTeam] : [g.awayTeam, g.homeTeam]);
+  const st = (next && (rail.teamSeasonStats || {})[next.homeTeam.abbrev === team ? "homeTeam" : "awayTeam"]) || {};
+  // Regular season only: in the playoffs "now" switches to playoff totals.
+  const shots = club.gameType === 2 ? (club.skaters || []).reduce((a, p) => a + (p.shots || 0), 0) : 0;
+  const gp = t.gamesPlayed || 1;
+  const pct = (v) => (v == null ? null : `${(v * 100).toFixed(1)}%`);
+  const stats = [
+    ["Home", `${t.homeWins}-${t.homeLosses}-${t.homeOtLosses}`], ["Away", `${t.roadWins}-${t.roadLosses}-${t.roadOtLosses}`],
+    ["Last 10", `${t.l10Wins}-${t.l10Losses}-${t.l10OtLosses}`],
+    ["Goals/GP", (t.goalFor / gp).toFixed(2)], ["Against/GP", (t.goalAgainst / gp).toFixed(2)],
+    ["Goal diff", `${t.goalDifferential >= 0 ? "+" : ""}${t.goalDifferential}`],
+    ["Power play", pct(st.ppPctg)], ["Penalty kill", pct(st.pkPctg)],
+    ["Shots/GP", shots ? (shots / gp).toFixed(1) : null],
+  ];
+  const name = (p) => `${p.firstName.default[0]}. ${p.lastName.default}`;
+  const g = (club.goalies || []).slice().sort((a, b) => b.gamesPlayed - a.gamesPlayed)[0];
+  return {
+    code: team, name: t.teamName.default, logo: t.teamLogoDark || t.teamLogo,
+    record: `${t.wins}-${t.losses}-${t.otLosses}`, points: t.points, gp: t.gamesPlayed,
+    streak: `${t.streakCode || ""}${t.streakCount || ""}` || null,
+    ranks: [{ label: t.divisionName, position: t.divisionSequence }, { label: t.conferenceName, position: t.conferenceSequence },
+      { label: "League", position: t.leagueSequence }],
+    stats: stats.filter(([, v]) => v != null).map(([label, value]) => ({ label, value })),
+    scorers: (club.skaters || []).slice().sort((a, b) => b.points - a.points || b.goals - a.goals || a.gamesPlayed - b.gamesPlayed).slice(0, 3)
+      .map((p) => ({ name: name(p), pos: p.positionCode, goals: p.goals, assists: p.assists, points: p.points })),
+    goalie: g ? { name: name(g), record: `${g.wins}-${g.losses}-${g.overtimeLosses}`,
+      save_pct: (g.savePercentage || 0).toFixed(3).replace(/^0/, ""), gaa: (g.goalsAgainstAverage || 0).toFixed(2) } : null,
+    recent: games.slice(-5).reverse().map((x) => {
+      const [us, them] = sides(x), extra = (x.gameOutcome || {}).lastPeriodType || "REG";
+      return { date: x.gameDate, home: us === x.homeTeam, opponent: them.abbrev, logo: them.darkLogo || them.logo,
+        score: `${us.score || 0}–${them.score || 0}`, extra: extra === "REG" ? null : extra,
+        outcome: (us.score || 0) > (them.score || 0) ? "win" : "loss" };
+    }),
+  };
+}
+
+// Standings per followed team + cards for them and their next opponents (= Python nhl.fetch_sport).
+// Detail page only.
+async function nhlSport(sportCfg) {
+  if (LITE) return {};
+  const mine = sportCfg.subjects.map((s) => s.abbrev);
+  const tables = {}, teams = {}, codes = new Set(mine);
+  await Promise.all(mine.map(async (team) => {
+    const t = await nhlTables(team);
+    if (t) tables[team] = t;
+    const next = (await getJSON(`${NHL}/club-schedule-season/${team}/now`)).games.slice()
+      .sort((a, b) => a.startTimeUTC.localeCompare(b.startTimeUTC)).find((g) => UPCOMING.includes(g.gameState));
+    if (next) { codes.add(next.homeTeam.abbrev); codes.add(next.awayTeam.abbrev); }
+  }));
+  await Promise.all([...codes].map(async (c) => {
+    const card = await nhlTeamCard(c).catch(() => null); // no card: the team just isn't tappable
+    if (card) teams[c] = card;
+  }));
+  return { tables, teams };
 }
 
 // =====================================================================
@@ -941,7 +1036,9 @@ async function bwfCalendar(year) {
 
 async function bwfRanking(subj) {
   const d = await bwf("vue-rankingtable", { rankId: 2, catId: RANK_CAT[subj.event], publicationId: 0, doubles: String(subj.event.endsWith("D")), searchKey: subj.search, pageKey: 10, page: 1, drawCount: 1 });
-  const row = d.results.data.find((r) => [r.player1_id, r.player2_id].includes(subj.player_id));
+  // partner_id (set for picked pairs) tells apart two pairs that share a player.
+  const row = d.results.data.find((r) => [r.player1_id, r.player2_id].includes(subj.player_id)
+    && (!subj.partner_id || [r.player1_id, r.player2_id].includes(subj.partner_id)));
   if (!row) return null;
   return { label: subj.event, position: row.rank, points: +row.points, detail: null, note: null, change: row.rank_previous ? row.rank_previous - row.rank : null };
 }
@@ -1208,10 +1305,10 @@ async function sportExtras(sport, old, config) {
   if (!fn) return {};
   try {
     // A lite run keeps the previous tables (the detail page refetches them in full anyway).
-    const keep = LITE && old && old.tables ? { tables: old.tables } : {};
+    const keep = LITE && old && old.tables ? { tables: old.tables, teams: old.teams } : {};
     return Object.assign(keep, await withTimeout(fn(sport), config.timeoutMs || 25000), { tables_stale: false });
   } catch (e) {
-    return old && old.tables ? { tables: old.tables, next_round: old.next_round, tables_stale: true } : {};
+    return old && old.tables ? { tables: old.tables, teams: old.teams, next_round: old.next_round, tables_stale: true } : {};
   }
 }
 
@@ -1258,8 +1355,10 @@ async function fetchAll(config, previous) {
 async function load(config, opts) {
   opts = opts || {};
   LITE = !!opts.lite;
+  config = await followed(config);
   const cached = readJSON("data.json");
-  const fresh = cached && Date.now() - Date.parse(cached.generated_at) < (opts.maxAgeMin || 15) * 60000;
+  const fresh = cached && Date.now() - Date.parse(cached.generated_at) < (opts.maxAgeMin || 15) * 60000
+    && subjectIds(cached.sports) === subjectIds(config.sports); // new picks from the Mac: refetch
   if (fresh && !opts.force) return cached;
   // Several widgets refresh at once; let only one fetch (widgets have tight memory limits).
   const lock = readJSON("fetching.json");
@@ -1274,4 +1373,4 @@ async function load(config, opts) {
   }
 }
 
-module.exports = { load, fetchAll, readCached: () => readJSON("data.json") };
+module.exports = { load, fetchAll, followed, readCached: () => readJSON("data.json") };

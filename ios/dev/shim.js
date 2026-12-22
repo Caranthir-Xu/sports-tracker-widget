@@ -39,10 +39,13 @@ class Request {
     return r.body;
   }
 }
-const FileManager = { local: () => ({
-  documentsDirectory: () => DOCS, joinPath: path.join, fileExists: fs.existsSync,
+const CLOUD = path.join(__dirname, "out", "icloud"); // put "Sports Follow.json" here to test the Mac's picks
+fs.mkdirSync(CLOUD, { recursive: true });
+const manager = (dir) => ({
+  documentsDirectory: () => dir, downloadFileFromiCloud: async () => {}, joinPath: path.join, fileExists: fs.existsSync,
   createDirectory: (p) => fs.mkdirSync(p, { recursive: true }), readString: (p) => fs.readFileSync(p, "utf8"),
-  writeString: (p, s) => fs.writeFileSync(p, s) }) };
+  writeString: (p, s) => fs.writeFileSync(p, s) });
+const FileManager = { local: () => manager(DOCS), iCloud: () => manager(CLOUD) };
 const Timer = { schedule: (ms, rep, fn) => { const t = setTimeout(fn, ms); t.unref(); return t; } };
 
 function load(file) {

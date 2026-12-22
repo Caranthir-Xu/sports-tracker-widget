@@ -25,7 +25,7 @@ Read this before touching the Übersicht widget. Sport card details are in the s
     current copy of a subject, so e.g. a new car number is followed. Config subjects keep their own
     names and ids in it.
   - A full run that overlaps a change of picks drops its result; the `--select` run writes instead.
-  - Desktop only: the iPhone widget keeps its own fixed list.
+  - Saving also copies the followed subjects to the iPhone widget (`--sync-phone`, see `docs/ios.md`).
 - Widget auto-collapse: a card collapses to one line unless something is live, starts
   within 48 h, or finished in the last 24 h. The chevron toggles; the manual choice is kept
   (localStorage `sports-tracker-fold`) until the automatic state flips.

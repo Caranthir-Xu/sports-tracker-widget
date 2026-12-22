@@ -10,12 +10,14 @@ when nothing is on.
 
 `fetch.py --select nhl=SJS,COL f1=leclerc` (run by the desktop widget's follow panel) replaces
 the followed subjects of those sports and refetches just them. `--catalog` only rebuilds
-catalog.json, the list of everything that can be picked.
+catalog.json, the list of everything that can be picked. `--sync-phone` copies the followed
+subjects to the iPhone widget's iCloud folder (--select does this by itself).
 """
 import importlib
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 import traceback
@@ -103,6 +105,31 @@ def select(args):
         changed.append(sport_id)
     write_atomic(ROOT / SELECTION, selection)
     return changed
+
+
+# Scriptable's iCloud folder; "Sports Data.js" on the phone reads this file.
+PHONE_FILE = Path("~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents/Sports Follow.json").expanduser()
+
+
+def sync_phone():
+    """Give the iPhone widget the current followed subjects. Skipped when Scriptable isn't set up."""
+    if not PHONE_FILE.parent.is_dir():
+        return
+    data = {"updated_at": iso(now_utc()), "sports": {s["id"]: s["subjects"] for s in load_config()["sports"]}}
+    write_atomic(PHONE_FILE, data)
+    print(f"{iso(now_utc())} synced followed subjects to the phone")
+
+
+def sync_phone_detached():
+    """Own process: macOS may hold the first write until the user answers a permission prompt."""
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--sync-phone"],
+                     stdin=subprocess.DEVNULL, stdout=open_log("fetch.log"), stderr=open_log("fetch.err.log"),
+                     start_new_session=True)
+
+
+def open_log(name):
+    (ROOT / "logs").mkdir(exist_ok=True)
+    return open(ROOT / "logs" / name, "a")
 
 
 def load_previous(path):
@@ -388,7 +415,11 @@ if __name__ == "__main__":
     elif "--catalog" in sys.argv:
         update_catalog(force=True)
     elif "--select" in sys.argv:
-        main(only=select(sys.argv[sys.argv.index("--select") + 1:]))
+        picked = select(sys.argv[sys.argv.index("--select") + 1:])
+        sync_phone_detached()
+        main(only=picked)
+    elif "--sync-phone" in sys.argv:
+        sync_phone()
     else:
         main()
         update_catalog()  # after data.json, so it never delays the scores

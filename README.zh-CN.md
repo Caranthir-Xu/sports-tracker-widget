@@ -89,7 +89,8 @@ macOS 的隐私保护不允许 launchd 定时任务读取"文稿"（Documents）
 3. 添加 Scriptable 小组件，脚本选 **Sports Tracker**；参数可填 `f1`、`nhl` 或 `badminton`
    （留空则自动显示最近要开始的比赛）。
 
-修改关注对象：编辑 `Sports Tracker.js` 顶部的 `CONFIG`（Mac 上选的名单不会同步到手机）。
+在 Mac 上选的球队和选手会通过 iCloud 同步到手机（单向），小组件下次刷新或打开详情页时生效。
+小组件只显示最近有比赛的几个，详情页显示全部。不用 Mac 的话，编辑 `Sports Tracker.js` 顶部的 `CONFIG`。
 
 ## 配置
 

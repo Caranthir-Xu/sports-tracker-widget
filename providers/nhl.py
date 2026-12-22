@@ -9,7 +9,6 @@ from functools import lru_cache
 from .common import UA, get_json, event, result, competitor, now_utc, parse_dt, iso, catalog_item
 
 API = "https://api-web.nhle.com/v1"
-STATS_API = "https://api.nhle.com/stats/rest/en"  # only for special teams / shots, absent from api-web
 GAME_TYPES = {1: "NHL Preseason", 2: "NHL Regular Season", 3: "NHL Playoffs"}
 UPCOMING = {"FUT", "PRE", "LIVE", "CRIT"}
 FINISHED = {"OFF", "FINAL"}
@@ -387,21 +386,23 @@ def _recent_game(g, team):
     }
 
 
-def _special_teams(team_id, season):
-    """Season power play / penalty kill / shots. Optional: {} when the stats API is unavailable."""
+def _special_teams(team):
+    """Season power play / penalty kill {ppPctg, pkPctg}, from the team's next game. Optional: {}."""
     try:
-        rows = get_json(f"{STATS_API}/team/summary?cayenneExp=seasonId={season}%20and%20gameTypeId=2")["data"]
+        games = sorted(get_json(f"{API}/club-schedule-season/{team}/now")["games"], key=lambda g: g["startTimeUTC"])
+        g = next(g for g in games if g["gameState"] in UPCOMING)
+        season = get_json(f"{API}/gamecenter/{g['id']}/right-rail")["teamSeasonStats"]
+        return season["homeTeam" if g["homeTeam"]["abbrev"] == team else "awayTeam"]
     except Exception:
         return {}
-    return next((r for r in rows if r["teamId"] == team_id), {})
 
 
 def _leaders(team):
-    """Top scorers and the most-used goalie. Optional: ([], None) on failure."""
+    """Top scorers, the most-used goalie and the team's season shots. Optional: ([], None, None) on failure."""
     try:
         d = get_json(f"{API}/club-stats/{team}/now")
     except Exception:
-        return [], None
+        return [], None, None
     name = lambda p: f"{p['firstName']['default'][:1]}. {p['lastName']['default']}"
     top = sorted(d.get("skaters") or [], key=lambda p: (-p["points"], -p["goals"], p["gamesPlayed"]))[:TOP_SCORERS]
     scorers = [{"name": name(p), "pos": p.get("positionCode"), "goals": p["goals"],
@@ -412,7 +413,9 @@ def _leaders(team):
         "save_pct": f"{g.get('savePercentage') or 0:.3f}".lstrip("0"),
         "gaa": f"{g.get('goalsAgainstAverage') or 0:.2f}",
     }
-    return scorers, goalie
+    # Regular season only: in the playoffs "now" switches to playoff totals.
+    shots = sum(p.get("shots") or 0 for p in d.get("skaters") or []) if d.get("gameType") == 2 else None
+    return scorers, goalie, shots
 
 
 def _team_card(team):
@@ -421,19 +424,17 @@ def _team_card(team):
     if not t:
         return None
     games = [g for g in _finished_games(team) if g.get("gameType") in (2, 3)]  # no preseason
-    team_id = next((g[k]["id"] for g in games for k in ("homeTeam", "awayTeam") if g[k]["abbrev"] == team), None)
-    st = _special_teams(team_id, t["seasonId"])
+    st = _special_teams(team)
+    scorers, goalie, shots = _leaders(team)
     gp = t["gamesPlayed"] or 1
     pct = lambda v: f"{v * 100:.1f}%" if v is not None else None
-    avg = lambda v: f"{v:.1f}" if v is not None else None
     stats = [
         ("Home", _record(t, "home")), ("Away", _record(t, "road")), ("Last 10", _record(t, "l10")),
         ("Goals/GP", f"{t['goalFor'] / gp:.2f}"), ("Against/GP", f"{t['goalAgainst'] / gp:.2f}"),
         ("Goal diff", f"{t['goalDifferential']:+d}"),
-        ("Power play", pct(st.get("powerPlayPct"))), ("Penalty kill", pct(st.get("penaltyKillPct"))),
-        ("Shots/GP", avg(st.get("shotsForPerGame"))),
+        ("Power play", pct(st.get("ppPctg"))), ("Penalty kill", pct(st.get("pkPctg"))),
+        ("Shots/GP", f"{shots / gp:.1f}" if shots else None),
     ]
-    scorers, goalie = _leaders(team)
     return {
         "code": team, "name": t["teamName"]["default"],
         "logo": t.get("teamLogoDark") or t.get("teamLogo"),
