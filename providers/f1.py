@@ -9,7 +9,7 @@ import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .common import get_json, now_utc, parse_dt, iso, event, result
+from .common import get_json, now_utc, parse_dt, iso, event, result, catalog_item
 
 OPENF1 = "https://api.openf1.org/v1"
 JOLPICA = "https://api.jolpi.ca/ergast/f1"
@@ -623,6 +623,37 @@ def _last_session_table(followed_surnames, followed_numbers=()):
                      "value": "", "extra": "", "self": sn in followed_surnames})
     return {"name": name, "date": e["date"],
             "table": {"title": name, "subtitle": f"Latest session · {e['date'][:10]}", "rows": rows}}
+
+
+def subject_key(subj):
+    return subj["jolpica_id"]
+
+
+def catalog(defaults):
+    """Every driver in the current standings. Car numbers come from OpenF1 when it lists the
+    driver (Jolpica's permanentNumber can lag). `defaults` = config.yaml subjects."""
+    lists = get_json(f"{JOLPICA}/current/driverStandings.json")["MRData"]["StandingsTable"]["StandingsLists"]
+    if not lists:
+        raise ValueError("no F1 standings yet")
+    try:
+        live = {d["name_acronym"]: d for d in _openf1("drivers?session_key=latest")}
+    except Exception:
+        live = {}
+    known = {subject_key(s): s for s in defaults}
+    items = []
+    for r in lists[0]["DriverStandings"]:
+        d = r["Driver"]
+        code = d.get("code") or d["familyName"][:3].upper()
+        o = live.get(code) or {}
+        number = o.get("driver_number") or int(d.get("permanentNumber") or 0)
+        if not number:
+            continue
+        key, name = d["driverId"], f"{d['givenName']} {d['familyName']}"
+        team = o.get("team_name") or r["Constructors"][-1]["name"]
+        cfg = known.get(key) or {"id": f"f1-{key}", "name": name, "short": code, "number": number, "jolpica_id": key}
+        items.append(catalog_item(dict(cfg, key=key), cfg["name"], group=None, sub=f"{code} · #{number} · {team}",
+                                  color=f"#{o['team_colour']}" if o.get("team_colour") else _team_colour(team)))
+    return items
 
 
 def fetch_sport(sport_cfg):

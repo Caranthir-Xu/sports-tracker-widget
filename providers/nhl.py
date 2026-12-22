@@ -6,7 +6,7 @@ import urllib.request
 from datetime import date, timedelta
 from functools import lru_cache
 
-from .common import UA, get_json, event, result, competitor, now_utc, parse_dt, iso
+from .common import UA, get_json, event, result, competitor, now_utc, parse_dt, iso, catalog_item
 
 API = "https://api-web.nhle.com/v1"
 STATS_API = "https://api.nhle.com/stats/rest/en"  # only for special teams / shots, absent from api-web
@@ -448,14 +448,16 @@ def _team_card(team):
     }
 
 
-def _team_cards(team):
-    """{abbrev: card} for the followed team and its next opponent. A failed card is None:
+def _team_cards(teams):
+    """{abbrev: card} for the followed teams and their next opponents. A failed card is None:
     fetch.py then keeps the previous one."""
-    games = sorted(get_json(f"{API}/club-schedule-season/{team}/now")["games"], key=lambda g: g["startTimeUTC"])
-    nxt = next((g for g in games if g["gameState"] in UPCOMING), None)
-    codes = [team] + [nxt[k]["abbrev"] for k in ("awayTeam", "homeTeam") if nxt and nxt[k]["abbrev"] != team]
+    codes = list(teams)
+    for team in teams:
+        games = sorted(get_json(f"{API}/club-schedule-season/{team}/now")["games"], key=lambda g: g["startTimeUTC"])
+        nxt = next((g for g in games if g["gameState"] in UPCOMING), None)
+        codes += [nxt[k]["abbrev"] for k in ("awayTeam", "homeTeam")] if nxt else []
     cards = {}
-    for code in codes:
+    for code in dict.fromkeys(codes):
         try:
             cards[code] = _team_card(code)
         except Exception:
@@ -464,14 +466,13 @@ def _team_cards(team):
     return cards
 
 
-def fetch_sport(sport_cfg):
-    """Division, wild-card and conference standings plus team cards for the followed team.
+def _tables(team):
+    """Division, wild-card and conference standings around one followed team.
     `cut` marks the last row inside a playoff spot (3rd in the division, WC2). Conference order
     doesn't decide who qualifies, so those rows carry `playoff` instead."""
-    team = sport_cfg["subjects"][0]["abbrev"]
     me = _team_row(team)
     if not me:
-        return {}
+        return None
     rows = _standings()
     div = sorted((t for t in rows if t["divisionName"] == me["divisionName"]), key=lambda t: t["divisionSequence"])
     conf = sorted((t for t in rows if t["conferenceName"] == me["conferenceName"]), key=lambda t: t["conferenceSequence"])
@@ -484,8 +485,46 @@ def fetch_sport(sport_cfg):
                  change=_change(before, code(t), 1, t["wildcardSequence"])) for t in wc]
     conference = [dict(_standing_row(t, team, t["conferenceSequence"]), cut=False, playoff=_in_playoffs(t),
                        change=_change(before, code(t), 2, t["conferenceSequence"])) for t in conf]
-    return {"tables": {
+    return {
         "division": {"title": f"{me['divisionName']} Division", "subtitle": "Top 3 make the playoffs", "rows": division},
         "wildcard": {"title": f"{me['conferenceName']} Wild Card", "subtitle": "Top 2 make the playoffs", "rows": wild},
         "conference": {"title": f"{me['conferenceName']} Conference", "subtitle": "● in a playoff spot", "rows": conference},
-    }, "teams": _team_cards(team)}
+    }
+
+
+def fetch_sport(sport_cfg):
+    """Standings tables per followed team, plus team cards."""
+    teams = [s["abbrev"] for s in sport_cfg["subjects"]]
+    tables = {t: _tables(t) for t in teams}
+    return {"tables": {k: v for k, v in tables.items() if v}, "teams": _team_cards(teams)}
+
+
+# ---------- follow panel (which teams can be picked) ----------
+
+# The NHL API has no team colours; used as the card theme.
+TEAM_COLOURS = {
+    "ANA": "#F47A38", "BOS": "#FFB81C", "BUF": "#003087", "CAR": "#CC0000", "CBJ": "#002654",
+    "CGY": "#C8102E", "CHI": "#CF0A2C", "COL": "#6F263D", "DAL": "#006847", "DET": "#CE1126",
+    "EDM": "#FF4C00", "FLA": "#C8102E", "LAK": "#A2AAAD", "MIN": "#154734", "MTL": "#AF1E2D",
+    "NJD": "#CE1126", "NSH": "#FFB81C", "NYI": "#00539B", "NYR": "#0038A8", "OTT": "#C52032",
+    "PHI": "#F74902", "PIT": "#FCB514", "SEA": "#68A2B9", "SJS": "#006D75", "STL": "#002F87",
+    "TBL": "#002868", "TOR": "#00205B", "UTA": "#69B3E7", "VAN": "#00205B", "VGK": "#B4975A",
+    "WPG": "#004C97", "WSH": "#041E42"}
+
+
+def subject_key(subj):
+    return subj["abbrev"]
+
+
+def catalog(defaults):
+    """All teams by division. `defaults` = config.yaml subjects."""
+    known = {subject_key(s): s for s in defaults}
+    items = []
+    for t in sorted(_standings(), key=lambda t: (t["divisionName"], t["divisionSequence"])):
+        code, name = t["teamAbbrev"]["default"], t["teamName"]["default"]
+        colour = TEAM_COLOURS.get(code, "#5A6570")
+        cfg = known.get(code) or {"id": f"nhl-{code.lower()}", "name": name, "short": code, "abbrev": code, "color": colour}
+        items.append(catalog_item(dict(cfg, key=code), cfg["name"], group=t["divisionName"],
+                                  sub=f"#{t['divisionSequence']} · {_record(t)}",
+                                  image=t.get("teamLogoDark") or t.get("teamLogo"), color=colour))
+    return items

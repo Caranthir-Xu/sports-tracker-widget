@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 import yaml
 from curl_cffi import requests
 
-from .common import now_utc, parse_dt, iso, event, result, competitor
+from .common import now_utc, parse_dt, iso, event, result, competitor, catalog_item
 
 API = "https://extranet-lv.bwfbadminton.com/api/"
 RANK_CAT = {"MS": 6, "WS": 7, "MD": 8, "WD": 9, "XD": 10}  # rankingtable catId
@@ -41,9 +41,10 @@ def _ranking(subj):
     data = get("vue-rankingtable", rankId=2, catId=RANK_CAT[subj["event"]],
                publicationId=0, doubles=str(subj["event"].endswith("D")).lower(),
                searchKey=subj["search"], pageKey=10, page=1, drawCount=1)
-    pid = subj["player_id"]
+    # partner_id (set for picked pairs) tells apart two pairs that share a player.
+    want = {subj["player_id"], subj.get("partner_id") or subj["player_id"]}
     for row in data["results"]["data"]:
-        if pid in (row["player1_id"], row["player2_id"]):
+        if want <= {row["player1_id"], row["player2_id"]}:
             prev = row.get("rank_previous")
             return {"label": subj["event"], "position": row["rank"],
                     "points": float(row["points"]), "detail": None, "note": None,
@@ -435,6 +436,44 @@ def fetch_sport(sport_cfg):
         if ev not in tables:
             tables[ev] = _top_table(ev, mine)
     return {"tables": tables}
+
+
+# ---------- follow panel (which players can be picked) ----------
+
+CATALOG_TOP = 100  # per event
+
+
+def subject_key(subj):
+    return f"{subj['event']}-{subj['player_id']}"
+
+
+def catalog(defaults):
+    """World top 100 of each event. `defaults` = config.yaml subjects (their names and ids win)."""
+    items = []
+    for ev, cat in RANK_CAT.items():
+        rows = get("vue-rankingtable", rankId=2, catId=cat, publicationId=0, doubles=str(ev.endswith("D")).lower(),
+                   searchKey="", pageKey=CATALOG_TOP, page=1, drawCount=1)["results"]["data"]
+        mine = [s for s in defaults if s["event"] == ev]
+        for r in rows:
+            ids = [i for i in (r["player1_id"], r["player2_id"]) if i]
+            shown = [_plain(m.get("name_display_bold")) for m in (r.get("player1_model"), r.get("player2_model")) if m]
+            zh = [_zh_table().get(_key(n)) for n in shown]
+            name = " / ".join(shown)
+            name_zh = " / ".join(z or n for z, n in zip(zh, shown)) if any(zh) else None
+            cfg = next((s for s in mine if s["player_id"] in ids), None)
+            if cfg:
+                mine.remove(cfg)  # best-ranked pair only, if the player is in several
+                cfg = dict(cfg, key=subject_key(cfg))
+                name_zh = cfg["name"]
+            else:
+                key = "-".join([ev] + [str(i) for i in sorted(ids)])  # both ids: a player can be in two pairs
+                label = name_zh or name
+                cfg = {"id": f"bwf-{key.lower()}", "name": label, "short": label, "event": ev, "key": key,
+                       "player_id": ids[0], "partner_id": ids[1] if len(ids) > 1 else None, "search": shown[0]}
+            country = (r.get("p1_country_model") or {}).get("name")
+            items.append(catalog_item(cfg, name, group=ev, name_zh=name_zh,
+                                      sub=" · ".join(x for x in (f"#{r['rank']}", country) if x)))
+    return items
 
 
 # ---------- inline flags (fetch.py merges these into data.json "assets") ----------

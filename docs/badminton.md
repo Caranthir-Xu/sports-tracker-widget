@@ -20,6 +20,10 @@ BWF endpoints in use:
   `vue-tournament-draw-data?tmtTab=draw&tmtId=&drawId=` — bracket keyed `"round-position"`, each `{match: {team1, team2, team1seed, winner, roundName}}`
 - BWF ids and `search` names in config come from the player page URL (`bwfbadminton.com/player/<id>/<slug>`) and BWF display name (e.g. `CHEN Yu Fei`).
 
+- Picked pairs also carry `partner_id`: a player can be in two ranked pairs, and the ranking must match both.
+  Matches are still looked up by `player_id` alone, so a player active in two events or pairs can show
+  a match from the other one.
+
 ## Next match and draw
 - Badminton `next` = next drawn match, else the next World Tour tournament the player is entered in (`subtitle: null`), else null.
   The last match's tournament is skipped only if the player lost that match; after a win they are

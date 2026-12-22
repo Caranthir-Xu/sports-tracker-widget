@@ -51,11 +51,14 @@ Read this before touching `providers/nhl.py`, the NHL card or the iOS `nhl*` cod
   `.nst`, opens on Division), followed team highlighted, red rule under the last playoff spot.
   Conference order doesn't decide who qualifies, so that table marks playoff teams with ● instead.
 
+- Any number of teams can be followed: `tables` is keyed by team, so each gets its own division,
+  conference and wild-card tables. `TEAM_COLOURS` holds the card colours (the API has none).
+
 ## Team cards (desktop only so far)
 - Clicking our team name in the header or the next opponent's side of the matchup toggles its
   `TeamCard`: division/conference/league rank, last 5 games (no preseason), season stats, top 3
   scorers and the most-used goalie. In a live matchup the rest of the rink still opens `GameDetail`.
-- Data = sport entry `teams` (`_team_cards`: followed team + next opponent), built in `fetch_sport`,
+- Data = sport entry `teams` (`_team_cards`: followed teams + their next opponents), built in `fetch_sport`,
   so it refreshes on full runs and when a game goes final. A card that fails is returned as None and
   `fetch.py` `update_sport` keeps the previous one.
 - The iOS port has neither the team cards nor the conference table yet.

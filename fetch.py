@@ -7,6 +7,10 @@ other subjects are unaffected.
 `fetch.py --live` (run every 20 s) only touches games that are live or about to
 start, via each provider's optional refresh_live(); it exits without any request
 when nothing is on.
+
+`fetch.py --select nhl=SJS,COL f1=leclerc` (run by the desktop widget's follow panel) replaces
+the followed subjects of those sports and refetches just them. `--catalog` only rebuilds
+catalog.json, the list of everything that can be picked.
 """
 import importlib
 import json
@@ -23,6 +27,82 @@ from providers.common import iso, now_utc
 
 ROOT = Path(__file__).resolve().parent
 SCHEMA_VERSION = 1
+
+
+# ---------- followed subjects: config.yaml, overridden per sport by selection.json ----------
+
+SELECTION = "selection.json"  # {sport id: [subject cfg]}, written by --select
+CATALOG = "catalog.json"      # {sport id: {updated_at, items}}, read by the widget's follow panel
+CATALOG_MAX_AGE = 24 * 3600
+MAX_FOLLOWED = 6              # per sport; keeps runs short and the cards usable
+
+
+def read_json(name, default):
+    try:
+        return json.loads((ROOT / name).read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def load_config():
+    """config.yaml with the picked subjects in place; every subject gets its `key`."""
+    config = yaml.safe_load((ROOT / "config.yaml").read_text())
+    selection = read_json(SELECTION, {})
+    catalog = read_json(CATALOG, {}) if selection else {}
+    for sport in config["sports"]:
+        picked = selection.get(sport["id"])
+        if picked:
+            # Prefer the catalog's copy: it follows changes such as a new car number.
+            fresh = {i["key"]: i["cfg"] for i in (catalog.get(sport["id"]) or {}).get("items", [])}
+            sport["subjects"] = [fresh.get(s["key"], s) for s in picked]
+        for s in sport["subjects"]:
+            if not s.get("key"):
+                try:
+                    s["key"] = importlib.import_module(f"providers.{sport['provider']}").subject_key(s)
+                except Exception:
+                    s["key"] = s["id"]
+    return config
+
+
+def update_catalog(force=False):
+    """Rebuild each sport's list when older than a day; a failing sport keeps its old list."""
+    config = yaml.safe_load((ROOT / "config.yaml").read_text())  # defaults, not the selection
+    catalog, changed = read_json(CATALOG, {}), False
+    for sport in config["sports"]:
+        old = catalog.get(sport["id"])
+        if not force and old and time.time() - old["updated_at"] < CATALOG_MAX_AGE:
+            continue
+        try:
+            items = importlib.import_module(f"providers.{sport['provider']}").catalog(sport["subjects"])
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            continue
+        catalog[sport["id"]] = {"updated_at": int(time.time()), "items": items}
+        changed = True
+    if changed:
+        write_atomic(ROOT / CATALOG, catalog)
+
+
+def select(args):
+    """Save picks given as `sport=key,key`; returns the changed sport ids."""
+    config, catalog, selection = load_config(), read_json(CATALOG, {}), read_json(SELECTION, {})
+    changed = []
+    for arg in args:
+        sport_id, _, keys = arg.partition("=")
+        sport = next((s for s in config["sports"] if s["id"] == sport_id), None)
+        if sport is None:
+            raise SystemExit(f"unknown sport {sport_id}")
+        # Current subjects first: a followed player may have dropped out of the catalog.
+        known = {s["key"]: s for s in sport["subjects"]}
+        known.update({i["key"]: i["cfg"] for i in (catalog.get(sport_id) or {}).get("items", [])})
+        keys = list(dict.fromkeys(k for k in keys.split(",") if k))
+        missing = [k for k in keys if k not in known]
+        if missing or not 1 <= len(keys) <= MAX_FOLLOWED:
+            raise SystemExit(f"{sport_id}: pick 1-{MAX_FOLLOWED} known entries (unknown: {missing})")
+        selection[sport_id] = [known[k] for k in keys]
+        changed.append(sport_id)
+    write_atomic(ROOT / SELECTION, selection)
+    return changed
 
 
 def load_previous(path):
@@ -119,19 +199,24 @@ def wait_for_network(timeout=NET_WAIT_S, step=5):
         time.sleep(step)
 
 
-def main():
-    if not wait_for_network():
-        print(f"{iso(now_utc())} network not reachable after {NET_WAIT_S} s, fetching anyway", file=sys.stderr)
-    config = yaml.safe_load((ROOT / "config.yaml").read_text())
+def main(only=None):
+    """Fetch every sport, or just the ids in `only` (after --select), and write data.json."""
+    wait = 10 if only else NET_WAIT_S
+    if not wait_for_network(wait):
+        print(f"{iso(now_utc())} network not reachable after {wait} s, fetching anyway", file=sys.stderr)
+    selection = read_json(SELECTION, {})
+    config = load_config()
     out_path = ROOT / config.get("output", "data.json")
     previous, previous_sports = load_previous(out_path)
     failures = 0
 
     sports, assets = [], {}
     for sport in config["sports"]:
+        if only and sport["id"] not in only:
+            continue
         subjects = []
         for cfg in sport["subjects"]:
-            base = {"id": cfg["id"], "name": cfg["name"], "short": cfg.get("short")}
+            base = {"id": cfg["id"], "key": cfg["key"], "name": cfg["name"], "short": cfg.get("short")}
             try:
                 # Import inside try: a broken provider only affects its own sport.
                 provider = importlib.import_module(f"providers.{sport['provider']}")
@@ -177,6 +262,19 @@ def main():
         except Exception:
             traceback.print_exc(file=sys.stderr)
 
+    # The followed subjects changed while this run was fetching: the --select run writes instead.
+    now_selected = read_json(SELECTION, {})
+    if any(now_selected.get(s["id"]) != selection.get(s["id"]) for s in sports):
+        print(f"{iso(now_utc())} run dropped: followed subjects changed meanwhile")
+        return
+    if only:  # keep the other sports as they are on disk right now
+        current = read_json(out_path, {})
+        done = {s["id"]: s for s in sports}
+        kept = {s["id"]: s for s in current.get("sports", [])}
+        merged = {**kept, **done}
+        sports = [merged[s["id"]] for s in config["sports"] if s["id"] in merged]
+        assets = {**current.get("assets", {}), **assets}
+
     data = {
         "schema_version": SCHEMA_VERSION,
         "generated_at": iso(now_utc()),
@@ -221,7 +319,7 @@ def refresh_sport_now(provider, sport, entry, current):
 
 
 def live_main():
-    config = yaml.safe_load((ROOT / "config.yaml").read_text())
+    config = load_config()
     out_path = ROOT / config.get("output", "data.json")
     try:
         snapshot = out_path.read_text()
@@ -285,4 +383,12 @@ def live_main():
 
 
 if __name__ == "__main__":
-    live_main() if "--live" in sys.argv else main()
+    if "--live" in sys.argv:
+        live_main()
+    elif "--catalog" in sys.argv:
+        update_catalog(force=True)
+    elif "--select" in sys.argv:
+        main(only=select(sys.argv[sys.argv.index("--select") + 1:]))
+    else:
+        main()
+        update_catalog()  # after data.json, so it never delays the scores

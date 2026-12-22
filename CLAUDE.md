@@ -23,11 +23,13 @@ Put new details in the matching doc, not here; correct outdated lines instead of
 - Avoid `??` / `?.` in index.jsx — Übersicht 1.6 bundles an old Babel.
 
 ## Layout
-- `config.yaml` — followed subjects, display order, timezone
+- `config.yaml` — default followed subjects, display order, timezone; picks made in the desktop
+  widget (`selection.json`, runtime folder only) replace a sport's subjects, see `docs/desktop.md`
 - `fetch.py` — runs every provider, stale fallback, atomic write of `data.json`
 - `providers/<sport>.py` — one module per sport, each exposes
   `fetch_subject(subject_cfg) -> {"ranking", "next", "last"}` and raises on failure;
-  optionally `fetch_sport(sport_cfg) -> dict` merged into the sport entry (F1, NHL, badminton: `tables`)
+  optionally `fetch_sport(sport_cfg) -> dict` merged into the sport entry (F1, NHL, badminton: `tables`);
+  `subject_key(cfg)` and `catalog(defaults)` list what the follow panel can pick
 - `providers/common.py` — `get_json` (urllib, cached per run), `event()`/`result()` builders
 - `widget/sports-tracker.widget/index.jsx` — Übersicht widget (display only)
 - `launchd/install.sh` + `*.plist.template` — scheduled jobs: `com.adaxu.sports-tracker`

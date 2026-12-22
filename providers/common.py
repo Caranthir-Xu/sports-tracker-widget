@@ -61,6 +61,13 @@ def event(title, subtitle, start, status, precision="exact", result=None, url=No
     }
 
 
+def catalog_item(cfg, name, group, name_zh=None, sub=None, image=None, color=None):
+    """One selectable team/player for the desktop's follow panel. `cfg` is what goes into the
+    sport's `subjects` when it is picked; its `key` identifies it across runs."""
+    return {"key": cfg["key"], "name": name, "name_zh": name_zh, "sub": sub, "group": group,
+            "image": image, "color": color, "cfg": cfg}
+
+
 def result(summary, outcome=None):
     return {"outcome": outcome, "summary": summary}
 

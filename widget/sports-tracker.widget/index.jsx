@@ -4,9 +4,12 @@
 // Drag any card header to move the widget; double-click a header to reset.
 // Cards with nothing within 48 h collapse to one line; the chevron toggles them.
 
+import { React, run } from "uebersicht";
+
 // Written by the launchd runtime copy (see launchd/install.sh).
 // $HOME is expanded by the shell that runs `command`.
-const DATA = "$HOME/Library/Application Support/sports-tracker/data.json";
+const RUNTIME = "$HOME/Library/Application Support/sports-tracker";
+const DATA = `${RUNTIME}/data.json`;
 
 export const command = `cat "${DATA}"`;
 export const refreshFrequency = 15 * 1000; // re-read often: cheap local cat, keeps live scores fresh
@@ -14,7 +17,7 @@ export const refreshFrequency = 15 * 1000; // re-read often: cheap local cat, ke
 const DAY = 24 * 3600 * 1000;
 const AMBER = "#ffb340";
 const LIVE_RED = "#ff453a";
-const TEAL = "#5fd3da"; // light Sharks teal for accents on the teal card
+const TEAL = "#5fd3da"; // light Sharks teal; default accent (--ac) of the NHL card
 const SECTOR_COLORS = ["#ff3b4f", "#3aa0ff", "#ffd23f"]; // S1 / S2 / S3, F1 TV style
 const ACTIVE_WINDOW = 48 * 3600 * 1000; // card expands when an event is this close
 const ZH_SPORTS = ["badminton"]; // sports rendered in Chinese
@@ -28,6 +31,9 @@ export const className = `
   color: #fff;
   -webkit-font-smoothing: antialiased;
   user-select: none;
+
+  --ac: ${TEAL};
+  --ac-rgb: 95, 211, 218;
 
   * { box-sizing: border-box; }
   [data-root] { overflow-y: auto; overscroll-behavior: contain; border-radius: 22px; scrollbar-width: none; }
@@ -341,7 +347,7 @@ export const className = `
   /* ---- NHL standings (division + wild card), opened from the rank ---- */
   .rank.click { cursor: pointer; padding: 1px 5px; margin: -1px -5px; border-radius: 6px; }
   .rank.click:hover { background: rgba(255, 255, 255, 0.1); }
-  .rank.click b { border-bottom: 1px dotted rgba(95, 211, 218, 0.6); }
+  .rank.click b { border-bottom: 1px dotted rgba(var(--ac-rgb), 0.6); }
   .nst { display: none; margin: 2px 0 8px; padding: 8px 9px 6px; border-radius: 12px; background: rgba(0, 0, 0, 0.28); }
   .nst.open { display: block; }
   .nst-h { display: flex; justify-content: space-between; align-items: baseline; margin: 8px 0 3px; }
@@ -350,9 +356,9 @@ export const className = `
   .nst-h span { font-size: 9px; color: rgba(255, 255, 255, 0.4); }
   .nst-cols { display: flex; gap: 6px; padding: 0 6px; font-size: 8px; font-weight: 700; letter-spacing: 0.06em; color: rgba(255, 255, 255, 0.35); }
   .nst-r { display: flex; align-items: center; gap: 6px; height: 19px; padding: 0 6px; border-radius: 6px; font-size: 11px; }
-  .nst-r.me { background: rgba(95, 211, 218, 0.16); box-shadow: inset 2px 0 0 #5fd3da; font-weight: 700; }
+  .nst-r.me { background: rgba(var(--ac-rgb), 0.16); box-shadow: inset 2px 0 0 var(--ac); font-weight: 700; }
   .nst-r.cut { box-shadow: 0 1px 0 rgba(255, 69, 58, 0.55); border-radius: 6px 6px 0 0; margin-bottom: 2px; }
-  .nst-r.me.cut { box-shadow: inset 2px 0 0 #5fd3da, 0 1px 0 rgba(255, 69, 58, 0.55); }
+  .nst-r.me.cut { box-shadow: inset 2px 0 0 var(--ac), 0 1px 0 rgba(255, 69, 58, 0.55); }
   .nst-r .p, .nst-cols .p { width: 14px; text-align: right; color: rgba(255, 255, 255, 0.5); }
   .nst-r img { width: 16px; height: 16px; object-fit: contain; }
   .nst-r .ab { width: 30px; font-weight: 700; }
@@ -377,12 +383,12 @@ export const className = `
   .nst-tabs span:hover { color: #fff; }
   .nst-tab { display: none; }
   ${["division", "conference", "wildcard"].map((k) => `.nst[data-tab="${k}"] .nst-tab[data-tab="${k}"] { display: block; }
-  .nst[data-tab="${k}"] .nst-tabs [data-tab="${k}"] { background: rgba(95, 211, 218, 0.22); color: #fff; }`).join("\n  ")}
-  .nst-r .in { width: 5px; flex: none; margin-right: -2px; font-size: 7px; color: #5fd3da; }
+  .nst[data-tab="${k}"] .nst-tabs [data-tab="${k}"] { background: rgba(var(--ac-rgb), 0.22); color: #fff; }`).join("\n  ")}
+  .nst-r .in { width: 5px; flex: none; margin-right: -2px; font-size: 7px; color: var(--ac); }
 
   /* ---- NHL team card, opened from our team name or the next opponent ---- */
   .tlink { cursor: pointer; }
-  .subj-h .nm .tlink, .team.tlink .ab span { border-bottom: 1px dotted rgba(95, 211, 218, 0.6); }
+  .subj-h .nm .tlink, .team.tlink .ab span { border-bottom: 1px dotted rgba(var(--ac-rgb), 0.6); }
   .card.nhl .subj-h .nm, .team.tlink .ab { padding-bottom: 2px; } /* .ellipsis would clip the underline */
   .team.tlink { border-radius: 10px; }
   .team.tlink:hover { background: rgba(255, 255, 255, 0.08); }
@@ -425,9 +431,40 @@ export const className = `
   .pick span:hover { color: #fff; }
   .pick span.on { color: #fff; background: rgba(90, 90, 98, 0.72); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.3); }
 
-  /* ---- San Jose Sharks theme: teal card, light-teal accents ---- */
-  .card.nhl .mid .sm.dim, .card.nhl .rank b, .card.nhl .card-h .accent, .card.nhl .note { color: ${TEAL}; }
-  .card.nhl .matchup { box-shadow: inset 0 -2px 0 ${TEAL}; }
+  /* ---- follow panel: choose the teams and players ---- */
+  .pick span.add { color: rgba(255, 255, 255, 0.85); }
+  .fol { padding: 11px 12px; }
+  .fol-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .fol-row > span { padding: 3px 8px; border-radius: 7px; font-size: 10px; font-weight: 700; cursor: pointer; color: rgba(255, 255, 255, 0.55); background: rgba(255, 255, 255, 0.07); }
+  .fol-row > span:hover { color: #fff; }
+  .fol-row > span.on { color: #fff; background: rgba(255, 255, 255, 0.24); }
+  .fol-row.tabs > span { flex: 1; text-align: center; font-size: 11px; padding: 4px 0; }
+  .fol-row.mine > span { color: #fff; background: rgba(48, 209, 88, 0.22); }
+  .fol-row.mine > span i { font-style: normal; margin-left: 5px; color: rgba(255, 255, 255, 0.5); }
+  .fol-h { margin-bottom: 4px; font-size: 9px; font-weight: 700; letter-spacing: 0.06em; color: rgba(255, 255, 255, 0.45); }
+  .fol input {
+    width: 100%; margin-bottom: 7px; padding: 5px 9px; border: 0; outline: none; border-radius: 8px;
+    font: inherit; font-size: 11px; color: #fff; background: rgba(0, 0, 0, 0.3); -webkit-user-select: text; user-select: text;
+  }
+  .fol input::placeholder { color: rgba(255, 255, 255, 0.35); }
+  .fol-list { max-height: 250px; overflow-y: auto; overscroll-behavior: contain; border-radius: 10px; background: rgba(0, 0, 0, 0.24); }
+  .fol-i { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 9px; font-size: 11px; cursor: pointer; }
+  .fol-i:hover { background: rgba(255, 255, 255, 0.08); }
+  .fol-i img { width: 17px; height: 17px; object-fit: contain; }
+  .fol-i .bar { flex: none; width: 4px; height: 13px; border-radius: 2px; }
+  .fol-i .nm { flex: 1; min-width: 0; font-weight: 600; }
+  .fol-i .en { margin-left: 6px; font-size: 10px; font-weight: 400; color: rgba(255, 255, 255, 0.4); }
+  .fol-i .sub { flex: none; font-size: 10px; color: rgba(255, 255, 255, 0.45); }
+  .fol-i .ck { flex: none; width: 11px; color: #30d158; font-weight: 800; }
+  .fol-f { display: flex; align-items: center; gap: 6px; margin-top: 9px; }
+  .fol-f .msg { flex: 1; font-size: 10px; color: ${AMBER}; }
+  .fol-f .btn { padding: 4px 12px; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer; background: rgba(255, 255, 255, 0.12); }
+  .fol-f .btn.go { background: #2f9e4f; }
+  .fol-f .btn.off { opacity: 0.4; cursor: default; }
+
+  /* ---- team theme: card in the team colour, accents in a light tint of it (accentVars) ---- */
+  .card.nhl .mid .sm.dim, .card.nhl .rank b, .card.nhl .card-h .accent, .card.nhl .note { color: var(--ac); }
+  .card.nhl .matchup { box-shadow: inset 0 -2px 0 var(--ac); }
 
   /* ---- extras ---- */
   .note { font-size: 10px; margin: -4px 0 7px 30px; color: rgba(255, 255, 255, 0.6); }
@@ -555,14 +592,144 @@ function toggleSport(e, id, sports) {
   root.querySelector(`[data-sport="${id}"]`).style.display = off ? "none" : "block";
 }
 
-const Picker = ({ sports, hidden }) => (
+const Picker = ({ sports, hidden, children }) => (
   <div className="pick" onMouseDown={startDrag}>
     {sports.map((sp) => (
       <span key={sp.id} className={hidden.indexOf(sp.id) >= 0 ? "" : "on"} onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => toggleSport(e, sp.id, sports.map((x) => x.id))}>{sp.name}</span>
     ))}
+    {children}
   </div>
 );
+
+// ---------- follow panel: pick the followed teams / players per sport ----------
+// Lists come from catalog.json; saving runs `fetch.py --select`, which stores the picks and
+// refetches the changed sports. A class so its state survives the 15 s re-render.
+
+const MAX_FOLLOWED = 6; // same limit as fetch.py
+const followedKeys = (sp) => sp.subjects.map((s) => s.key).filter(Boolean);
+const FETCH = `cd "${RUNTIME}" && .venv/bin/python fetch.py`;
+
+class Follow extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { open: false, catalog: null, tab: null, group: {}, query: "", draft: {}, saving: false, msg: "" };
+    this.toggleOpen = this.toggleOpen.bind(this);
+    this.save = this.save.bind(this);
+  }
+
+  toggleOpen() {
+    if (this.state.open) return this.setState({ open: false });
+    const { sports } = this.props;
+    const draft = {};
+    sports.forEach((sp) => { draft[sp.id] = followedKeys(sp); });
+    this.setState((st) => ({ open: true, msg: "", query: "", tab: st.tab || sports[0].id, draft: st.saving ? st.draft : draft }));
+    const load = () => run(`cat "${RUNTIME}/catalog.json"`).then((out) => this.setState({ catalog: JSON.parse(out) }));
+    // No list yet (first start): build it, then read again.
+    return load().catch(() => run(`${FETCH} --catalog 2>> logs/fetch.err.log; echo done`).then(load))
+      .catch(() => this.setState({ msg: "名单加载失败，请稍后再打开" }));
+  }
+
+  changed() {
+    return this.props.sports.filter((sp) => (this.state.draft[sp.id] || []).join() !== followedKeys(sp).join());
+  }
+
+  toggle(id, key) {
+    if (this.state.saving) return;
+    const cur = this.state.draft[id];
+    const has = cur.indexOf(key) >= 0;
+    if (has && cur.length === 1) return this.setState({ msg: "至少保留一个；不想看这个项目可点上方按钮隐藏" });
+    if (!has && cur.length >= MAX_FOLLOWED) return this.setState({ msg: `每个项目最多选 ${MAX_FOLLOWED} 个` });
+    const next = has ? cur.filter((k) => k !== key) : cur.concat(key);
+    return this.setState({ msg: "", draft: Object.assign({}, this.state.draft, { [id]: next }) });
+  }
+
+  save() {
+    const picks = this.changed().map((sp) => `${sp.id}=${this.state.draft[sp.id].join(",")}`);
+    if (this.state.saving || !picks.length) return;
+    if (!picks.every((p) => /^[\w=,-]+$/.test(p))) { this.setState({ msg: "保存失败" }); return; } // goes into a shell command
+    this.setState({ saving: true, msg: "正在更新，大约需要 10–30 秒…" });
+    run(`${FETCH} --select ${picks.join(" ")} >> logs/fetch.log 2>> logs/fetch.err.log && echo ok || echo fail`)
+      .then((out) => {
+        if (out.trim() !== "ok") throw new Error(out);
+        return run(command);
+      })
+      .then((output) => {
+        this.setState({ saving: false, open: false, msg: "" });
+        this.props.dispatch({ type: "UB/COMMAND_RAN", output }); // show it now, not at the next refresh
+      })
+      .catch(() => this.setState({ saving: false, msg: "保存失败，请重试" }));
+  }
+
+  panel() {
+    const { sports } = this.props;
+    const { catalog, tab, group, query, draft, saving, msg } = this.state;
+    const sport = sports.find((sp) => sp.id === tab) || sports[0];
+    const items = ((catalog && catalog[sport.id]) || {}).items || [];
+    const picked = draft[sport.id] || [];
+    const groups = items.map((i) => i.group).filter((g, n, all) => g && all.indexOf(g) === n);
+    const cur = groups.indexOf(group[sport.id]) >= 0 ? group[sport.id] : groups[0];
+    const q = query.trim().toLowerCase();
+    // A search looks through every group.
+    const shown = items.filter((i) => (q ? `${i.name} ${i.name_zh || ""} ${i.sub} ${i.key}`.toLowerCase().indexOf(q) >= 0 : !cur || i.group === cur));
+    const label = (i) => i.name_zh || i.name;
+    const nameOf = (key) => {
+      const i = items.find((x) => x.key === key), s = sport.subjects.find((x) => x.key === key);
+      return i ? label(i) : s ? s.name : key;
+    };
+    const dirty = this.changed().length > 0;
+    return (
+      <div className="card fol">
+        <div className="fol-row tabs">
+          {sports.map((sp) => <span key={sp.id} className={sp.id === sport.id ? "on" : ""} onClick={() => this.setState({ tab: sp.id, query: "", msg: "" })}>{sp.name}</span>)}
+        </div>
+        <div className="fol-h">已关注 {picked.length}/{MAX_FOLLOWED} · 点击移除</div>
+        <div className="fol-row mine">
+          {picked.map((k) => <span key={k} onClick={() => this.toggle(sport.id, k)}>{nameOf(k)}<i>✕</i></span>)}
+        </div>
+        <input value={query} placeholder="搜索名字" onChange={(e) => this.setState({ query: e.target.value })} />
+        {groups.length > 0 && !q && (
+          <div className="fol-row">
+            {groups.map((g) => (
+              <span key={g} className={g === cur ? "on" : ""} onClick={() => this.setState({ group: Object.assign({}, group, { [sport.id]: g }) })}>{ZH_EVENTS[g] || g}</span>
+            ))}
+          </div>
+        )}
+        <div className="fol-list" key={`${sport.id}|${cur}|${q}`}>
+          {!items.length && <div className="fol-i faint">{msg ? "—" : "正在加载名单…"}</div>}
+          {items.length > 0 && !shown.length && <div className="fol-i faint">没有找到</div>}
+          {shown.map((i) => (
+            <div className="fol-i" key={i.key} onClick={() => this.toggle(sport.id, i.key)}>
+              <span className="ck">{picked.indexOf(i.key) >= 0 ? "✓" : ""}</span>
+              {i.image ? <Img src={i.image} /> : i.color ? <span className="bar" style={{ background: i.color }} /> : null}
+              <span className="nm ellipsis">{label(i)}{i.name_zh && <span className="en">{i.name}</span>}</span>
+              <span className="sub">{q && i.group ? `${ZH_EVENTS[i.group] || i.group} ` : ""}{i.sub}</span>
+            </div>
+          ))}
+        </div>
+        <div className="fol-f">
+          <span className="msg">{msg}</span>
+          <span className="btn" onClick={this.toggleOpen}>{dirty && !saving ? "取消" : "关闭"}</span>
+          <span className={`btn go ${dirty && !saving ? "" : "off"}`} onClick={this.save}>{saving ? "更新中" : "保存"}</span>
+        </div>
+      </div>
+    );
+  }
+
+  render() {
+    const { sports, hidden } = this.props;
+    return (
+      <div>
+        <Picker sports={sports} hidden={hidden}>
+          <span className={`add ${this.state.open ? "on" : ""}`} onMouseDown={(e) => e.stopPropagation()} onClick={this.toggleOpen}>
+            {this.state.saving ? "更新中…" : "＋ 关注"}
+          </span>
+        </Picker>
+        {this.state.open && this.panel()}
+      </div>
+    );
+  }
+}
 
 // ---------- auto-collapse (manual toggle remembered until the auto state flips) ----------
 
@@ -608,7 +775,8 @@ const Chevron = ({ sport, tz, collapsed }) => (
 
 // One-line summary shown when a card is collapsed.
 function Summary({ sport, tz, L, zh }) {
-  const s = sport.subjects.find((x) => x.next) || sport.subjects[0];
+  // The soonest event among the followed subjects.
+  const s = sport.subjects.filter((x) => x.next).sort((a, b) => Date.parse(a.next.start) - Date.parse(b.next.start))[0] || sport.subjects[0];
   const ev = s && (s.next || s.last);
   if (!ev) return <div className="summary faint">—</div>;
   const title = zh ? zhTournament(ev.title) : shortTitle(ev.title);
@@ -734,6 +902,18 @@ function rgba(hex, a) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
   const n = m ? parseInt(m[1], 16) : 0x888888;
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+// Light, readable tint of a team colour as CSS variables for the NHL accents.
+function accentVars(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+  if (!m || m[1].toLowerCase() === "006d75") return { "--ac": TEAL, "--ac-rgb": "95, 211, 218" };
+  const n = parseInt(m[1], 16);
+  let c = [n >> 16, (n >> 8) & 255, n & 255];
+  const luma = (v) => 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
+  for (let i = 0; i < 20 && luma(c) < 175; i++) c = c.map((v) => v + (255 - v) * 0.1);
+  const rgb = c.map(Math.round).join(", ");
+  return { "--ac": `rgb(${rgb})`, "--ac-rgb": rgb };
 }
 
 const SESSION_ABBR = { "Sprint Quali": "SQ", Sprint: "SPR", Qualifying: "QUALI", Race: "RACE" };
@@ -985,9 +1165,9 @@ function Track({ track, width }) {
 function F1Card({ sport, tz }) {
   const L = T.en;
   const ev = (sport.subjects.find((s) => s.next) || {}).next;
-  // Theme from the followed drivers' team colours (Ferrari red -> Red Bull blue).
+  // Theme from the first two drivers' team colours (Ferrari red -> Red Bull blue); one driver: just theirs.
   const c1 = (sport.subjects[0] || {}).color || "#ed1131";
-  const c2 = (sport.subjects[1] || {}).color || "#1e3a8a";
+  const c2 = (sport.subjects[1] || sport.subjects[0] || {}).color || "#1e3a8a";
   // Faint carbon-fibre weave over the team-colour gradient.
   const carbon = "repeating-linear-gradient(45deg, rgba(255,255,255,0.025) 0 2px, transparent 2px 4px), "
     + "repeating-linear-gradient(-45deg, rgba(0,0,0,0.09) 0 2px, transparent 2px 4px)";
@@ -1203,7 +1383,7 @@ function GameDetail({ ev }) {
   const [a, b] = ev.competitors;
   const logo = {};
   ev.competitors.forEach((c) => { logo[c.short] = c.logo; });
-  const tint = (c) => (c.self ? "#5fd3da" : "rgba(255,255,255,0.4)");
+  const tint = (c) => (c.self ? "var(--ac)" : "rgba(255,255,255,0.4)");
   const sog = d.sog || {};
   const total = (sog.away || 0) + (sog.home || 0) || 1;
   let periods = ["1", "2", "3"].concat(d.goals.some((g) => g.period === "OT") ? ["OT"] : []);
@@ -1632,7 +1812,7 @@ function Subject({ s, tz, L, zh, sportId, tables, teams }) {
     ? `${L.last} · ${zh ? zhTournament(last.title) : shortTitle(last.title)} · ${zh ? ZH_ROUNDS[round] || round : round}`
     : L.last;
   return (
-    <div className="subj">
+    <div className="subj" style={nhl ? accentVars(s.color) : null}>
       <div className="subj-h">
         <Img src={s.image} cls={`logo ${isFlag(s.image) ? "flag" : ""}`} />
         <span className="nm ellipsis">{own ? <span className="tlink" onClick={(e) => toggleTeam(e, own.code)}>{s.name}</span> : s.name}</span>
@@ -1691,9 +1871,11 @@ function H2HCard({ sport, tz }) {
   const L = zh ? T.zh : T.en;
   const only = sport.subjects.length === 1 ? sport.subjects[0] : null;
   const r = only && only.ranking;
-  // Single-team sports take their colour as the card theme (e.g. Sharks teal).
-  const style = only && only.color
-    ? { background: `linear-gradient(160deg, ${rgba(only.color, 0.7)} 0%, rgba(12, 14, 16, 0.66) 75%)` }
+  // One team: its colour is the card theme (e.g. Sharks teal). Several: blend the first two.
+  const colors = sport.subjects.map((s) => s.color).filter(Boolean);
+  const style = colors.length > 1
+    ? { background: `linear-gradient(150deg, ${rgba(colors[0], 0.62)} 0%, rgba(12, 14, 16, 0.68) 50%, ${rgba(colors[1], 0.55)} 100%)` }
+    : colors.length ? Object.assign({ background: `linear-gradient(160deg, ${rgba(colors[0], 0.7)} 0%, rgba(12, 14, 16, 0.66) 75%)` }, accentVars(colors[0]))
     : null;
   const collapsed = isCollapsed(sport, tz);
   return (
@@ -1707,7 +1889,7 @@ function H2HCard({ sport, tz }) {
       </Header>
       <Summary sport={sport} tz={tz} L={L} zh={zh} />
       <div className="body">
-        {sport.subjects.map((s) => <Subject s={s} tz={tz} L={L} zh={zh} sportId={sport.id} tables={sport.tables} teams={sport.teams} key={s.id} />)}
+        {sport.subjects.map((s) => <Subject s={s} tz={tz} L={L} zh={zh} sportId={sport.id} tables={sport.id === "nhl" ? (sport.tables || {})[s.short] : sport.tables} teams={sport.teams} key={s.id} />)}
       </div>
     </div>
   );
@@ -1715,7 +1897,7 @@ function H2HCard({ sport, tz }) {
 
 // ---------- root ----------
 
-export const render = ({ output, error }) => {
+export const render = ({ output, error }, dispatch) => {
   let data;
   try {
     data = JSON.parse(output);
@@ -1728,7 +1910,7 @@ export const render = ({ output, error }) => {
   const hidden = loadHidden(data.sports.map((sp) => sp.id));
   return (
     <div data-root="" style={{ transform: `translate(${pos.x}px, ${pos.y}px)`, maxHeight: `calc(100vh - ${20 + pos.y}px)` }}>
-      <Picker sports={data.sports} hidden={hidden} />
+      <Follow sports={data.sports} hidden={hidden} dispatch={dispatch} />
       {data.sports.map((sp) => (
         <div key={sp.id} data-sport={sp.id} style={{ display: hidden.indexOf(sp.id) >= 0 ? "none" : "block" }}>
           {sp.id === "f1" ? <F1Card sport={sp} tz={tz} /> : <H2HCard sport={sp} tz={tz} />}
