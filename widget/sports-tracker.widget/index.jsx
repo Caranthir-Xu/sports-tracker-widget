@@ -118,11 +118,7 @@ export const className = `
   .driver { position: relative; overflow: hidden; }
   .driver > :not(.tlogo) { position: relative; z-index: 1; }
   .driver .tlogo { position: absolute; left: 46%; top: 50%; height: 150%; transform: translate(-50%, -50%) rotate(-8deg); opacity: 0.2; pointer-events: none; }
-  .driver .plate { /* car number on a slanted team-colour plate */
-    width: 36px; height: 30px; display: flex; align-items: center; justify-content: center;
-    transform: skewX(-12deg); border-radius: 3px; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25);
-  }
-  .driver .plate span { transform: skewX(12deg); font-size: 20px; color: #fff; position: relative; z-index: 1; }
+  .driver .num { flex: none; width: 36px; text-align: center; font-size: 25px; line-height: 1; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
   .driver .who { flex: 1; min-width: 0; }
   .driver .code { font-size: 19px; line-height: 1; }
   .driver .meta { font-size: 10px; margin-top: 2px; }
@@ -904,15 +900,20 @@ function rgba(hex, a) {
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-// Light, readable tint of a team colour as CSS variables for the NHL accents.
-function accentVars(hex) {
+// "r, g, b" of a hex colour, mixed with white until it is at least `min` bright (0-255).
+function lighten(hex, min) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
-  if (!m || m[1].toLowerCase() === "006d75") return { "--ac": TEAL, "--ac-rgb": "95, 211, 218" };
-  const n = parseInt(m[1], 16);
+  const n = m ? parseInt(m[1], 16) : 0x888888;
   let c = [n >> 16, (n >> 8) & 255, n & 255];
   const luma = (v) => 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
-  for (let i = 0; i < 20 && luma(c) < 175; i++) c = c.map((v) => v + (255 - v) * 0.1);
-  const rgb = c.map(Math.round).join(", ");
+  for (let i = 0; i < 20 && luma(c) < min; i++) c = c.map((v) => v + (255 - v) * 0.1);
+  return c.map(Math.round).join(", ");
+}
+
+// Light, readable tint of a team colour as CSS variables for the NHL accents.
+function accentVars(hex) {
+  if (!hex || hex.toLowerCase() === "#006d75") return { "--ac": TEAL, "--ac-rgb": "95, 211, 218" };
+  const rgb = lighten(hex, 175);
   return { "--ac": `rgb(${rgb})`, "--ac-rgb": rgb };
 }
 
@@ -992,7 +993,7 @@ function Strip({ sessions, nextStart, tz, accent }) {
   );
 }
 
-// Driver row: number plate, code/team, this weekend's session results, last race, standings.
+// Driver row: number in the team colour, code/team, this weekend's session results, last race, standings.
 // Official team emblem (Formula 1's image CDN, loaded at runtime) shown faintly behind the driver row.
 const TEAM_SLUGS = [["ferrari", "ferrari"], ["red bull", "redbullracing"], ["racing bulls", "racingbulls"], ["rb f1", "racingbulls"],
   ["mercedes", "mercedes"], ["mclaren", "mclaren"], ["aston", "astonmartin"], ["alpine", "alpine"], ["williams", "williams"],
@@ -1063,7 +1064,7 @@ function Driver({ s, tz, live }) {
     <div className={`driver ${hot ? "hot" : ""}`}
          style={hot ? null : { background: `linear-gradient(100deg, ${rgba(color, 0.38)}, ${rgba(color, 0.05)} 70%)` }}>
       {teamLogo(s.team) && <img className="tlogo" src={teamLogo(s.team)} onError={hideBroken} />}
-      <div className="plate" style={{ background: color }}><span className="f1x">{s.badge}</span></div>
+      <div className="num f1x" style={{ color: `rgb(${lighten(color, 138)})` }}>{s.badge}</div>
       <div className="who">
         <div className="code f1x">{s.short}</div>
         <div className="meta dim ellipsis">{s.team}</div>
