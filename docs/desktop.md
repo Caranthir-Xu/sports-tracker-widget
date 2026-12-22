@@ -10,7 +10,7 @@ Read this before touching the Übersicht widget. Sport card details are in the s
   H2H cards use the subject `color` (Sharks teal; two or more: blend of the first two). NHL accents are
   the CSS variables `--ac` / `--ac-rgb`, a light tint of each team's colour (`accentVars`).
 - Widget: refreshes every 15 s (just `cat`; keeps live scores fresh), highlights events that are live or
-  started < 24 h ago (date-only: date == today in `timezone`) with an amber tint +
+  started < 24 h ago (date-only: date == today in the display time zone) with an amber tint +
   "Last 24h"/"Today"/"Live" pill; title shortening ("Grand Prix" → "GP", drop year,
   drop leading all-caps sponsor words) is display-only.
 - Sport picker: the chips above the cards (`Picker`) show/hide each sport; at least one stays on.

@@ -11,7 +11,7 @@
 
 // ---------- what to follow (same as config.yaml on the Mac) ----------
 const CONFIG = {
-  timezone: "America/Detroit",
+  timezone: "auto", // the phone's time zone; or fix one, e.g. "Asia/Shanghai"
   sports: [
     { id: "f1", name: "F1", provider: "f1", subjects: [
       { id: "f1-leclerc", name: "Charles Leclerc", short: "LEC", number: 16, jolpica_id: "leclerc" },
@@ -40,14 +40,14 @@ const C = {
 const SECTOR = ["#ff3b4f", "#3aa0ff", "#ffd23f"];
 const DAY = 24 * 3600 * 1000;
 
-// ---------- time helpers (data.timezone) ----------
+// ---------- time helpers (TZ undefined = the phone's own time zone) ----------
 const T = {
   en: { today: "Today", tomorrow: "Tomorrow", yesterday: "Yesterday", locale: "en-US", next: "Next", last: "Last",
         none: "No upcoming entries", live: "LIVE", recent: "Last 24h" },
   zh: { today: "今天", tomorrow: "明天", yesterday: "昨天", locale: "zh-CN", next: "下一场", last: "最近一场",
         none: "暂无报名赛事", live: "进行中", recent: "24小时内" },
 };
-let TZ = CONFIG.timezone;
+const TZ = CONFIG.timezone && CONFIG.timezone !== "auto" ? CONFIG.timezone : undefined;
 const dayKey = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d);
 const isDateOnly = (ev) => ev.time_precision === "date";
 const daysFromToday = (key) => Math.round((Date.parse(key) - Date.parse(dayKey(new Date()))) / DAY);
@@ -1119,7 +1119,6 @@ if (config.runsInWidget) {
   try {
     // Lite refresh every 15 min, or at once when the Mac's followed list changed.
     const data = await DATA.load(CONFIG, { maxAgeMin: REFRESH_MIN, lite: true });
-    TZ = data.timezone || TZ;
     w = await buildWidget(data, config.widgetFamily, param);
   } catch (e) {
     // Show the reason instead of a blank widget.
@@ -1136,7 +1135,6 @@ if (config.runsInWidget) {
 } else {
   let data;
   try { data = await DATA.load(CONFIG, { force: true }); } catch (e) { data = DATA.readCached(); }
-  TZ = data.timezone || TZ;
   let choice = (args.queryParameters || {}).view === "detail" ? 0 : null;
   if (choice === null) {
     const a = new Alert();

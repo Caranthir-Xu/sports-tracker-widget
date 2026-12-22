@@ -107,7 +107,7 @@ shows all of them. Without a Mac, edit `CONFIG` at the top of `Sports Tracker.js
 
 Choose who to follow in the widget (**＋ 关注**). The picks are saved on your Mac in
 `~/Library/Application Support/sports-tracker/selection.json`; delete that file to go back to the
-defaults in `config.yaml`, which also sets the timezone and optional extra output paths
+defaults in `config.yaml`, which also sets the time zone (`auto` = the device's own) and optional extra output paths
 (`extra_outputs`). Each sport has a provider in `providers/`
 with the same interface: `fetch_subject(subject) -> {ranking, next, last, profile}`.
 If one source fails, that subject keeps its last good data and is marked stale.

@@ -1348,7 +1348,7 @@ async function fetchAll(config, previous) {
       }
     })),
   }, await sportExtras(sport, prevSports[sport.id], config))));
-  return { schema_version: 1, generated_at: iso(now()), timezone: config.timezone || "UTC", sports };
+  return { schema_version: 1, generated_at: iso(now()), timezone: config.timezone || "auto", sports };
 }
 
 // Cached data if fresh enough, otherwise fetch (falling back per subject to the cache).

@@ -96,7 +96,7 @@ macOS 的隐私保护不允许 launchd 定时任务读取"文稿"（Documents）
 
 关注对象直接在小组件里选（**＋ 关注**），保存在本机的
 `~/Library/Application Support/sports-tracker/selection.json`；删除这个文件就会恢复成
-`config.yaml` 里的默认名单。时区和可选的额外输出位置（`extra_outputs`）也在 `config.yaml` 里设置。
+`config.yaml` 里的默认名单。比赛时间默认按设备所在时区显示；想固定某个时区，或设置额外输出位置（`extra_outputs`），也在 `config.yaml` 里改。
 每个运动在 `providers/` 里有一个 provider，接口统一为
 `fetch_subject(subject) -> {ranking, next, last, profile}`。
 某个数据源失败时，对应项目会保留上一次成功的数据并标记为过期，不影响其他项目。

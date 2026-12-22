@@ -305,7 +305,7 @@ def main(only=None):
     data = {
         "schema_version": SCHEMA_VERSION,
         "generated_at": iso(now_utc()),
-        "timezone": config.get("timezone", "UTC"),
+        "timezone": config.get("timezone") or "auto",
         "sports": sports,
         "assets": assets,  # {image URL: data: URI}; clients prefer these over the URL
     }

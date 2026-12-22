@@ -13,6 +13,7 @@ Read this before touching `ios/`. Sport-specific iOS notes are in the sport's ow
   `f1|nhl|badminton|empty`; families small / medium / large / accessory*. NHL logos are swapped
   to ESPN PNGs (`ESPN_NHL` code map). Tap → `scriptable:///run/...?view=detail` → WebView detail
   page (native `<details>` for the candidate lists). Running it in the app shows a preview menu.
+- Times use the phone's time zone unless `CONFIG.timezone` names one (the Mac's setting is not synced).
 - Followed subjects: the Mac's `fetch.py --sync-phone` (run by `--select` and `ios/install.sh`) writes
   `Sports Follow.json` ({updated_at, sports: {id: [subject cfg]}}) into Scriptable's iCloud folder.
   `followed()` in Sports Data.js puts it over `CONFIG` on every load; without iCloud it uses the last

@@ -5,7 +5,7 @@ Read this before changing what a provider returns or what a client displays.
 
 ## data.json (schema_version 1)
 ```
-{ schema_version, generated_at (UTC), timezone ("America/Detroit"),
+{ schema_version, generated_at (UTC), timezone ("auto" = the device's, or an IANA name),
   assets: { <image URL>: "data:...;base64,..." },   # inline BWF flags; clients use them first
   sports: [ { id, name,
     subjects: [ { id, key (selection key, see desktop.md), name, short, updated_at, stale, error,

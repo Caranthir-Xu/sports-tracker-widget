@@ -1,5 +1,5 @@
 # Followed subjects. Order here = display order.
-timezone: America/Detroit
+timezone: auto  # auto = the device's time zone; or fix one, e.g. Asia/Shanghai
 output: data.json
 # Optional extra copies of data.json, e.g.:
 # extra_outputs:

@@ -831,7 +831,7 @@ const zhTournament = (t) => {
   return hit ? hit[1] : shortTitle(t);
 };
 
-// ---------- time helpers (all in data.timezone) ----------
+// ---------- time helpers (tz undefined = the Mac's own time zone) ----------
 
 const dayKey = (d, tz) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d); // YYYY-MM-DD
 const isDateOnly = (ev) => ev.time_precision === "date";
@@ -1906,7 +1906,7 @@ export const render = ({ output, error }, dispatch) => {
   } catch (e) {
     return <div className="card err">No data yet{error ? ` (${error})` : ""}</div>;
   }
-  const tz = data.timezone || "UTC";
+  const tz = data.timezone && data.timezone !== "auto" ? data.timezone : undefined;
   const pos = loadPos();
   const hidden = loadHidden(data.sports.map((sp) => sp.id));
   return (
