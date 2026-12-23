@@ -13,6 +13,8 @@ Read this before touching the Übersicht widget. Sport card details are in the s
   started < 24 h ago (date-only: date == today in the display time zone) with an amber tint +
   "Last 24h"/"Today"/"Live" pill; title shortening ("Grand Prix" → "GP", drop year,
   drop leading all-caps sponsor words) is display-only.
+- Images that fail to load are hidden and retried (`hideBroken` / `showLoaded`); before, one failure (e.g. right
+  after wake, network still down) hid a logo until Übersicht restarted.
 - Sport picker: the chips above the cards (`Picker`) show/hide each sport; at least one stays on.
   Hidden ids are saved in localStorage `sports-tracker-hidden` (new sports default to visible).
   Display only: data for hidden sports is still fetched.

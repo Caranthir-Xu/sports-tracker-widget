@@ -919,10 +919,26 @@ function accentVars(hex) {
 
 const SESSION_ABBR = { "Sprint Quali": "SQ", Sprint: "SPR", Qualifying: "QUALI", Race: "RACE" };
 const WEEKEND_ABBR = { "Sprint Quali": "SQ", Sprint: "SPR", Qualifying: "Q", Race: "R" };
-const hideBroken = (e) => { e.target.style.visibility = "hidden"; };
+// A failed image is hidden and retried (5 s, doubling up to 1 min): right after the Mac wakes the
+// network is often still down, and the element lives on across re-renders.
+function hideBroken(e) {
+  const el = e.target, src = el.src;
+  el.style.visibility = "hidden";
+  const wait = Math.min(60, (Number(el.dataset.wait) || 2.5) * 2);
+  el.dataset.wait = wait;
+  setTimeout(() => {
+    if (!el.isConnected || el.src !== src) return;
+    el.removeAttribute("src"); // setting the same value again may not refetch
+    el.src = src;
+  }, wait * 1000);
+}
+function showLoaded(e) {
+  e.target.style.visibility = "";
+  delete e.target.dataset.wait;
+}
 // data.json "assets": inline copies of BWF flags (some remote ones get blocked at random).
 let ASSETS = {};
-const Img = ({ src, cls }) => (src ? <img src={ASSETS[src] || src} className={cls || ""} onError={hideBroken} /> : null);
+const Img = ({ src, cls }) => (src ? <img src={ASSETS[src] || src} className={cls || ""} onError={hideBroken} onLoad={showLoaded} /> : null);
 
 const Badge = ({ ev, tz, L }) =>
   ev && ev.status === "live" ? <span className="pill live">{L.live}</span>
@@ -1063,7 +1079,7 @@ function Driver({ s, tz, live }) {
   return (
     <div className={`driver ${hot ? "hot" : ""}`}
          style={hot ? null : { background: `linear-gradient(100deg, ${rgba(color, 0.38)}, ${rgba(color, 0.05)} 70%)` }}>
-      {teamLogo(s.team) && <img className="tlogo" src={teamLogo(s.team)} onError={hideBroken} />}
+      {teamLogo(s.team) && <img className="tlogo" src={teamLogo(s.team)} onError={hideBroken} onLoad={showLoaded} />}
       <div className="num f1x" style={{ color: `rgb(${lighten(color, 138)})` }}>{s.badge}</div>
       <div className="who">
         <div className="code f1x">{s.short}</div>
