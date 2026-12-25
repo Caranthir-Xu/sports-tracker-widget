@@ -18,10 +18,13 @@ Read this before touching the Übersicht widget. Sport card details are in the s
 - Sport picker: the chips above the cards (`Picker`) show/hide each sport; at least one stays on.
   Hidden ids are saved in localStorage `sports-tracker-hidden` (new sports default to visible).
   Display only: data for hidden sports is still fetched.
-- Follow panel ("＋ 关注", class `Follow`): pick 1–6 teams/players per sport from `catalog.json` (all F1
+- Follow panel ("＋ 关注", class `Follow`): pick up to 6 teams/players per sport from `catalog.json` (all F1
   drivers in the standings, all NHL teams, BWF top 100 per event), by group or search.
   Saving runs `fetch.py --select <sport>=<key>,<key> ...` in the runtime folder: it writes
   `selection.json` and refetches only the changed sports (3–12 s each), then the widget re-reads the data.
+  - No picks ("不关注这个项目") turns the sport off: `[]` in `selection.json`, not fetched, no card or chip, and
+    gone from the phone too. `data.json` still lists it with empty `subjects`, so the panel can turn it on again.
+    At least one sport must stay on. The chips above only hide a card on this Mac.
   - `selection.json` survives `install.sh`; delete it to return to the `config.yaml` defaults.
   - `catalog.json` is rebuilt daily after a full run (`--catalog` forces it). Picks use the catalog's
     current copy of a subject, so e.g. a new car number is followed. Config subjects keep their own

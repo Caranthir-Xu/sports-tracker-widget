@@ -19,8 +19,10 @@ Read this before touching `ios/`. Sport-specific iOS notes are in the sport's ow
   `followed()` in Sports Data.js puts it over `CONFIG` on every load; without iCloud it uses the last
   list read (local `follow.json`), then `CONFIG`. A list that differs from the cached data refetches at
   once instead of waiting for the 15 min. One way only: nothing can be picked on the phone.
+- A sport with no subjects (turned off on the Mac, or deleted from `CONFIG`) is left out everywhere; a widget
+  whose parameter names it behaves as if the parameter were empty.
 - Widgets show at most `WIDGET_SUBJECTS` per sport (F1 2, NHL 1, badminton 2), those playing soonest
-  (`forWidget`); the detail page shows everyone.
+  (`forWidget`); the large one fits more when only one or two sports are followed (`LARGE_SUBJECTS`); the detail page shows everyone.
 - NHL widget colours: bright team colours are darkened (`darken`) so white text stays readable.
 - Install/update: `./ios/install.sh` copies both files to
   `~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents`.
@@ -52,7 +54,7 @@ Read this before touching `ios/`. Sport-specific iOS notes are in the sport's ow
   team colour (`lighten`), and draw the start lights (`lightsImage`) with DrawContext. The detail page (HTML) uses the same CSS as the
   desktop, including the timing-tower tables toggled by tapping LATEST / STANDINGS (`tbl()`).
   `Sports Data.js` has `f1Sport()` (= Python `fetch_sport`) for `tables` + `next_round`.
-- Large widget = three full-bleed colour bands; medium F1 has the chequered strip. Bands, the
+- Large widget = one full-bleed colour band per followed sport; medium F1 has the chequered strip. Bands, the
   left→right gradients and the chequered strip are painted into ONE `backgroundImage`
   (`bandsBackground`), which iOS stretches to the real widget size — never use fixed-width
   images/stacks: `largeSize()` (screen-size table, fallback ≈ 0.86×/0.9× screen width) did not

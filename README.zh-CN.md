@@ -90,7 +90,7 @@ macOS 的隐私保护不允许 launchd 定时任务读取"文稿"（Documents）
    （留空则自动显示最近要开始的比赛）。
 
 在 Mac 上选的球队和选手会通过 iCloud 同步到手机（单向），小组件下次刷新或打开详情页时生效。
-小组件只显示最近有比赛的几个，详情页显示全部。不用 Mac 的话，编辑 `Sports Tracker.js` 顶部的 `CONFIG`。
+小组件只显示最近有比赛的几个，详情页显示全部。不用 Mac 的话，编辑 `Sports Tracker.js` 顶部的 `CONFIG`（不看的项目整段删掉即可）。
 
 ## 更新
 
@@ -113,7 +113,8 @@ git pull
 ## 配置
 
 关注对象直接在小组件里选（**＋ 关注**），保存在本机的
-`~/Library/Application Support/sports-tracker/selection.json`；删除这个文件就会恢复成
+`~/Library/Application Support/sports-tracker/selection.json`。不看某个项目的话，在里面点「不关注这个项目」，
+Mac 和手机上都不会再出现。删除 `selection.json`就会恢复成
 `config.yaml` 里的默认名单。比赛时间默认按设备所在时区显示；想固定某个时区，或设置额外输出位置（`extra_outputs`），也在 `config.yaml` 里改。
 每个运动在 `providers/` 里有一个 provider，接口统一为
 `fetch_subject(subject) -> {ranking, next, last, profile}`。

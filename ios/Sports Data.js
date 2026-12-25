@@ -28,7 +28,7 @@ function writeJSON(name, obj) { fm.writeString(file(name), JSON.stringify(obj));
 const FOLLOW_FILE = "Sports Follow.json";
 
 // `config` with the Mac's picks in place; the last picks read when iCloud is unavailable,
-// and the script's own CONFIG when there never were any.
+// and the script's own CONFIG when there never were any. Sports without subjects are left out.
 async function followed(config) {
   let picks = null;
   try {
@@ -41,8 +41,9 @@ async function followed(config) {
     }
   } catch (e) { picks = null; } // iCloud off, not downloaded yet or half-written
   picks = picks || readJSON("follow.json") || {};
-  return Object.assign({}, config, { sports: config.sports.map((sp) =>
-    (Array.isArray(picks[sp.id]) && picks[sp.id].length ? Object.assign({}, sp, { subjects: picks[sp.id] }) : sp)) });
+  const sports = config.sports.map((sp) => (Array.isArray(picks[sp.id]) ? Object.assign({}, sp, { subjects: picks[sp.id] }) : sp))
+    .filter((sp) => sp.subjects && sp.subjects.length);
+  return Object.assign({}, config, sports.length ? { sports } : {});
 }
 const subjectIds = (sports) => sports.map((sp) => `${sp.id}:${sp.subjects.map((s) => s.id).join()}`).join("|");
 

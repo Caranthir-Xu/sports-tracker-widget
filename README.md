@@ -101,7 +101,7 @@ and lock screen; tapping a widget opens an interactive detail page.
 
 Teams and players picked on the Mac carry over to the phone through iCloud (one way), the next time the
 widget refreshes or you open the detail page. Widgets show the ones playing soonest; the detail page
-shows all of them. Without a Mac, edit `CONFIG` at the top of `Sports Tracker.js`.
+shows all of them. Without a Mac, edit `CONFIG` at the top of `Sports Tracker.js` (delete a sport's block to leave it out).
 
 ## Updating
 
@@ -126,7 +126,8 @@ branches. Download the project again (see [Setup](#setup)) this one time; later 
 ## Configuration
 
 Choose who to follow in the widget (**＋ 关注**). The picks are saved on your Mac in
-`~/Library/Application Support/sports-tracker/selection.json`; delete that file to go back to the
+`~/Library/Application Support/sports-tracker/selection.json`. Not into one of the sports? Remove all its
+picks and it disappears from the Mac and the phone. Delete the file to go back to the
 defaults in `config.yaml`, which also sets the time zone (`auto` = the device's own) and optional extra output paths
 (`extra_outputs`). Each sport has a provider in `providers/`
 with the same interface: `fetch_subject(subject) -> {ranking, next, last, profile}`.

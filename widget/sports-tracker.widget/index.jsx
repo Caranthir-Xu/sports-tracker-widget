@@ -438,6 +438,7 @@ export const className = `
   .fol-row.mine > span { color: #fff; background: rgba(48, 209, 88, 0.22); }
   .fol-row.mine > span i { font-style: normal; margin-left: 5px; color: rgba(255, 255, 255, 0.5); }
   .fol-h { margin-bottom: 4px; font-size: 9px; font-weight: 700; letter-spacing: 0.06em; color: rgba(255, 255, 255, 0.45); }
+  .fol-h .none { float: right; font-weight: 500; letter-spacing: 0; border-bottom: 1px dotted rgba(255, 255, 255, 0.4); cursor: pointer; }
   .fol input {
     width: 100%; margin-bottom: 7px; padding: 5px 9px; border: 0; outline: none; border-radius: 8px;
     font: inherit; font-size: 11px; color: #fff; background: rgba(0, 0, 0, 0.3); -webkit-user-select: text; user-select: text;
@@ -588,6 +589,13 @@ function toggleSport(e, id, sports) {
   root.querySelector(`[data-sport="${id}"]`).style.display = off ? "none" : "block";
 }
 
+function unhideSports(ids) {
+  try {
+    const hidden = JSON.parse(localStorage.getItem(HIDE_KEY)) || [];
+    localStorage.setItem(HIDE_KEY, JSON.stringify(hidden.filter((x) => ids.indexOf(x) < 0)));
+  } catch (e) { /* nothing hidden */ }
+}
+
 const Picker = ({ sports, hidden, children }) => (
   <div className="pick" onMouseDown={startDrag}>
     {sports.map((sp) => (
@@ -600,7 +608,7 @@ const Picker = ({ sports, hidden, children }) => (
 
 // ---------- follow panel: pick the followed teams / players per sport ----------
 // Lists come from catalog.json; saving runs `fetch.py --select`, which stores the picks and
-// refetches the changed sports. A class so its state survives the 15 s re-render.
+// refetches the changed sports. No picks = the sport is off, on the phone too. A class so its state survives the 15 s re-render.
 
 const MAX_FOLLOWED = 6; // same limit as fetch.py
 const followedKeys = (sp) => sp.subjects.map((s) => s.key).filter(Boolean);
@@ -634,13 +642,20 @@ class Follow extends React.Component {
     if (this.state.saving) return;
     const cur = this.state.draft[id];
     const has = cur.indexOf(key) >= 0;
-    if (has && cur.length === 1) return this.setState({ msg: "至少保留一个；不想看这个项目可点上方按钮隐藏" });
     if (!has && cur.length >= MAX_FOLLOWED) return this.setState({ msg: `每个项目最多选 ${MAX_FOLLOWED} 个` });
     const next = has ? cur.filter((k) => k !== key) : cur.concat(key);
     return this.setState({ msg: "", draft: Object.assign({}, this.state.draft, { [id]: next }) });
   }
 
+  clear(id) {
+    if (!this.state.saving) this.setState({ msg: "", draft: Object.assign({}, this.state.draft, { [id]: [] }) });
+  }
+
   save() {
+    const { draft } = this.state;
+    if (this.props.sports.every((sp) => !(draft[sp.id] || []).length)) { this.setState({ msg: "三个项目里至少关注一个" }); return; }
+    // A sport that was off comes back visible, even if its chip was switched off earlier.
+    const back = this.changed().filter((sp) => !sp.subjects.length).map((sp) => sp.id);
     const picks = this.changed().map((sp) => `${sp.id}=${this.state.draft[sp.id].join(",")}`);
     if (this.state.saving || !picks.length) return;
     if (!picks.every((p) => /^[\w=,-]+$/.test(p))) { this.setState({ msg: "保存失败" }); return; } // goes into a shell command
@@ -648,6 +663,7 @@ class Follow extends React.Component {
     run(`${FETCH} --select ${picks.join(" ")} >> logs/fetch.log 2>> logs/fetch.err.log && echo ok || echo fail`)
       .then((out) => {
         if (out.trim() !== "ok") throw new Error(out);
+        unhideSports(back);
         return run(command);
       })
       .then((output) => {
@@ -679,7 +695,10 @@ class Follow extends React.Component {
         <div className="fol-row tabs">
           {sports.map((sp) => <span key={sp.id} className={sp.id === sport.id ? "on" : ""} onClick={() => this.setState({ tab: sp.id, query: "", msg: "" })}>{sp.name}</span>)}
         </div>
-        <div className="fol-h">已关注 {picked.length}/{MAX_FOLLOWED} · 点击移除</div>
+        <div className="fol-h">
+          {picked.length ? `已关注 ${picked.length}/${MAX_FOLLOWED} · 点击移除` : "未关注 · Mac 和手机都不显示这个项目"}
+          {picked.length > 0 && <span className="none" onClick={() => this.clear(sport.id)}>不关注这个项目</span>}
+        </div>
         <div className="fol-row mine">
           {picked.map((k) => <span key={k} onClick={() => this.toggle(sport.id, k)}>{nameOf(k)}<i>✕</i></span>)}
         </div>
@@ -716,7 +735,7 @@ class Follow extends React.Component {
     const { sports, hidden } = this.props;
     return (
       <div>
-        <Picker sports={sports} hidden={hidden}>
+        <Picker sports={sports.filter((sp) => sp.subjects.length)} hidden={hidden}>
           <span className={`add ${this.state.open ? "on" : ""}`} onMouseDown={(e) => e.stopPropagation()} onClick={this.toggleOpen}>
             {this.state.saving ? "更新中…" : "＋ 关注"}
           </span>
@@ -1924,11 +1943,12 @@ export const render = ({ output, error }, dispatch) => {
   }
   const tz = data.timezone && data.timezone !== "auto" ? data.timezone : undefined;
   const pos = loadPos();
-  const hidden = loadHidden(data.sports.map((sp) => sp.id));
+  const followed = data.sports.filter((sp) => sp.subjects.length); // the rest is turned off
+  const hidden = loadHidden(followed.map((sp) => sp.id));
   return (
     <div data-root="" style={{ transform: `translate(${pos.x}px, ${pos.y}px)`, maxHeight: `calc(100vh - ${20 + pos.y}px)` }}>
       <Follow sports={data.sports} hidden={hidden} dispatch={dispatch} />
-      {data.sports.map((sp) => (
+      {followed.map((sp) => (
         <div key={sp.id} data-sport={sp.id} style={{ display: hidden.indexOf(sp.id) >= 0 ? "none" : "block" }}>
           {sp.id === "f1" ? <F1Card sport={sp} tz={tz} /> : <H2HCard sport={sp} tz={tz} />}
         </div>

@@ -9,7 +9,7 @@ start, via each provider's optional refresh_live(); it exits without any request
 when nothing is on.
 
 `fetch.py --select nhl=SJS,COL f1=leclerc` (run by the desktop widget's follow panel) replaces
-the followed subjects of those sports and refetches just them. `--catalog` only rebuilds
+the followed subjects of those sports and refetches just them; `f1=` (nothing) turns a sport off. `--catalog` only rebuilds
 catalog.json, the list of everything that can be picked. `--sync-phone` copies the followed
 subjects to the iPhone widget's iCloud folder (--select does this by itself).
 """
@@ -52,8 +52,9 @@ def load_config():
     selection = read_json(SELECTION, {})
     catalog = read_json(CATALOG, {}) if selection else {}
     for sport in config["sports"]:
+        sport["subjects"] = sport.get("subjects") or []
         picked = selection.get(sport["id"])
-        if picked:
+        if picked is not None:  # [] = sport turned off
             # Prefer the catalog's copy: it follows changes such as a new car number.
             fresh = {i["key"]: i["cfg"] for i in (catalog.get(sport["id"]) or {}).get("items", [])}
             sport["subjects"] = [fresh.get(s["key"], s) for s in picked]
@@ -75,7 +76,7 @@ def update_catalog(force=False):
         if not force and old and time.time() - old["updated_at"] < CATALOG_MAX_AGE:
             continue
         try:
-            items = importlib.import_module(f"providers.{sport['provider']}").catalog(sport["subjects"])
+            items = importlib.import_module(f"providers.{sport['provider']}").catalog(sport.get("subjects") or [])
         except Exception:
             traceback.print_exc(file=sys.stderr)
             continue
@@ -99,10 +100,12 @@ def select(args):
         known.update({i["key"]: i["cfg"] for i in (catalog.get(sport_id) or {}).get("items", [])})
         keys = list(dict.fromkeys(k for k in keys.split(",") if k))
         missing = [k for k in keys if k not in known]
-        if missing or not 1 <= len(keys) <= MAX_FOLLOWED:
-            raise SystemExit(f"{sport_id}: pick 1-{MAX_FOLLOWED} known entries (unknown: {missing})")
+        if missing or len(keys) > MAX_FOLLOWED:
+            raise SystemExit(f"{sport_id}: pick up to {MAX_FOLLOWED} known entries (unknown: {missing})")
         selection[sport_id] = [known[k] for k in keys]
         changed.append(sport_id)
+    if not any(selection.get(s["id"], s["subjects"]) for s in config["sports"]):
+        raise SystemExit("follow at least one team or player")
     write_atomic(ROOT / SELECTION, selection)
     return changed
 
@@ -241,6 +244,9 @@ def main(only=None):
     for sport in config["sports"]:
         if only and sport["id"] not in only:
             continue
+        if not sport["subjects"]:  # turned off: nothing to fetch, listed so it can be picked again
+            sports.append({"id": sport["id"], "name": sport["name"], "subjects": []})
+            continue
         subjects = []
         for cfg in sport["subjects"]:
             base = {"id": cfg["id"], "key": cfg["key"], "name": cfg["name"], "short": cfg.get("short")}
@@ -356,6 +362,8 @@ def live_main():
     current = {s["id"]: s for sp in data.get("sports", []) for s in sp["subjects"]}
     changed = []
     for sport in config["sports"]:
+        if not sport["subjects"]:
+            continue
         try:
             provider = importlib.import_module(f"providers.{sport['provider']}")
         except Exception:

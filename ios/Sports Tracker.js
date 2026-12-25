@@ -6,10 +6,12 @@
 //
 // Widget parameter (long-press widget → Edit Widget → Parameter):
 //   f1 | nhl | badminton   show that sport;  empty = whatever is coming up next.
-// Sizes: small (next event), medium (one sport), large (all sports), lock screen.
+//   A sport you don't follow counts as empty.
+// Sizes: small (next event), medium (one sport), large (all followed sports), lock screen.
 // Tapping a widget opens the full detail page. Running the script in the app shows a preview menu.
 
 // ---------- what to follow (same as config.yaml on the Mac) ----------
+// Picks synced from the Mac replace these. Delete a sport's block to leave it out.
 const CONFIG = {
   timezone: "auto", // the phone's time zone; or fix one, e.g. "Asia/Shanghai"
   sports: [
@@ -327,7 +329,8 @@ function bandsBackground(size, bands) {
 }
 
 const BAND_COLORS = (sport) => sport.id === "f1" ? f1Colors(sport) : sport.id === "badminton" ? ["#0e7052", "#0a2a20"]
-  : sport.subjects.length === 1 && sport.subjects[0].color ? [darken(sport.subjects[0].color, 95), sport.subjects[0].color.toLowerCase() === "#006d75" ? "#0c2a2e" : "#14161a"] : ["#2a2d35", "#1a1c21"];
+  : sport.subjects.length === 1 && sport.subjects[0].color ? [darken(sport.subjects[0].color, 95), sport.subjects[0].color.toLowerCase() === "#006d75" ? "#0c2a2e" : "#14161a"]
+  : sport.subjects.length > 1 ? sport.subjects.slice(0, 2).map((s) => darken(s.color, 70)) : ["#2a2d35", "#1a1c21"];
 
 function addImage(stack, image) {
   const wi = stack.addImage(image);
@@ -565,6 +568,7 @@ function sportBackground(w, sport) {
 
 // Next thing happening across sports (or within one sport).
 function nextUp(data, sportId) {
+  if (!data.sports.some((sp) => sp.id === sportId)) sportId = null; // not followed: any sport
   let best = null;
   for (const sp of data.sports) {
     if (sportId && sp.id !== sportId) continue;
@@ -588,11 +592,14 @@ function staleNote(w, data, sports) {
 // Widgets have room for this many subjects per sport: the ones playing soonest, in the followed
 // order. The detail page shows everyone.
 const WIDGET_SUBJECTS = { f1: 2, nhl: 1, badminton: 2 };
-function forWidget(data) {
+// The large widget fits more when fewer sports are followed (by number of sports).
+const LARGE_SUBJECTS = { 1: { f1: 6, nhl: 2, badminton: 5 }, 2: { f1: 3, nhl: 1, badminton: 3 } };
+function forWidget(data, limits) {
+  limits = limits || WIDGET_SUBJECTS;
   const pick = (sp) => {
     const t = sp.subjects.map((s) => eventTime(s.next));
     return sp.subjects.map((_, i) => i).sort((a, b) => (t[a] === t[b] ? a - b : t[a] < t[b] ? -1 : 1))
-      .slice(0, WIDGET_SUBJECTS[sp.id] || 2).sort((a, b) => a - b).map((i) => sp.subjects[i]);
+      .slice(0, limits[sp.id] || 2).sort((a, b) => a - b).map((i) => sp.subjects[i]);
   };
   return Object.assign({}, data, { sports: data.sports.map((sp) => Object.assign({}, sp, { subjects: pick(sp) })) });
 }
@@ -619,8 +626,7 @@ async function smallWidget(data, param) {
 
 async function mediumWidget(data, param) {
   data = forWidget(data);
-  const sportId = param || (nextUp(data) || {}).sport && nextUp(data).sport.id;
-  const sport = data.sports.find((s) => s.id === sportId) || data.sports[0];
+  const sport = nextUp(data, param).sport;
   const w = new ListWidget();
   sportBackground(w, sport);
   if (sport.id === "f1") {
@@ -648,11 +654,12 @@ function largeSize() {
   return hit ? new Size(hit[2], hit[3]) : new Size(Math.round(w * 0.86), Math.round(w * 0.9));
 }
 
-// Large: three full-bleed colour bands (F1 / NHL / badminton). The bands and the F1 chequered
+// Large: one full-bleed colour band per followed sport (F1 / NHL / badminton). The bands and the F1 chequered
 // strip are one background image (stretched by iOS to the real size); content stacks are
 // transparent with heights in the same proportions.
 async function largeWidget(data) {
-  data = forWidget(data);
+  const count = data.sports.length;
+  data = forWidget(data, LARGE_SUBJECTS[count]);
   const w = new ListWidget();
   w.setPadding(0, 0, 0, 0);
   const size = largeSize();
@@ -669,7 +676,12 @@ async function largeWidget(data) {
     box.size = new Size(0, Math.floor(size.height * frac(sport)));
     box.setPadding(sport.id === "f1" ? 10 : 8, 14, 6, 14);
     box.addSpacer(); // centre the content vertically in its band
-    await BLOCKS[sport.id](box, sport, { track: sport.id === "f1", note: false, compact: true });
+    // The NHL block shows one team; the others list their subjects themselves.
+    const blocks = sport.id === "nhl" ? sport.subjects.map((s) => Object.assign({}, sport, { subjects: [s] })) : [sport];
+    for (let i = 0; i < blocks.length; i++) {
+      if (i) box.addSpacer(12);
+      await BLOCKS[sport.id](box, blocks[i], { track: sport.id === "f1", note: count === 1, compact: count > 2 });
+    }
     if (sport.subjects.some((x) => x.stale)) txt(box, "⚠ stale", 8, C.amber);
     box.addSpacer();
   }
