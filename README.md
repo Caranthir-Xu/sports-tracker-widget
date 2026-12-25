@@ -72,7 +72,7 @@ a rally-by-rally score progression chart for each game, and match stats.
 ## Setup
 
 ```bash
-git clone git@github.com:Caranthir-Xu/sports-tracker-widget.git
+git clone https://github.com/Caranthir-Xu/sports-tracker-widget.git
 cd sports-tracker-widget
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
@@ -102,6 +102,26 @@ and lock screen; tapping a widget opens an interactive detail page.
 Teams and players picked on the Mac carry over to the phone through iCloud (one way), the next time the
 widget refreshes or you open the detail page. Widgets show the ones playing soonest; the detail page
 shows all of them. Without a Mac, edit `CONFIG` at the top of `Sports Tracker.js`.
+
+## Updating
+
+New versions are not installed automatically. If you edited `config.yaml`, back it up first, then run in
+the project folder:
+
+```bash
+git pull
+./launchd/install.sh
+./ios/install.sh                   # only if you use the iPhone widget
+```
+
+- **Downloaded as a ZIP:** download it again, replace the old folder (same location, so Übersicht still
+  finds `widget/`), then run the install scripts.
+- **iPhone files copied by hand:** copy both files into Scriptable again. This replaces your edits to `CONFIG`.
+- Teams and players picked in the widget are kept.
+- If the desktop still looks the same, restart Übersicht.
+
+**Cloned before 22 December 2026?** The commit history was rewritten, so `git pull` reports diverging
+branches. Download the project again (see [Setup](#setup)) this one time; later updates work as above.
 
 ## Configuration
 

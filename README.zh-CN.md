@@ -63,7 +63,7 @@ Conference 和 Wild Card，红线标出最后一个季后赛名额。点自己�
 ## 安装
 
 ```bash
-git clone git@github.com:Caranthir-Xu/sports-tracker-widget.git
+git clone https://github.com/Caranthir-Xu/sports-tracker-widget.git
 cd sports-tracker-widget
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
@@ -91,6 +91,24 @@ macOS 的隐私保护不允许 launchd 定时任务读取"文稿"（Documents）
 
 在 Mac 上选的球队和选手会通过 iCloud 同步到手机（单向），小组件下次刷新或打开详情页时生效。
 小组件只显示最近有比赛的几个，详情页显示全部。不用 Mac 的话，编辑 `Sports Tracker.js` 顶部的 `CONFIG`。
+
+## 更新
+
+新版本不会自动安装。如果改过 `config.yaml`，先备份，然后在项目文件夹里运行：
+
+```bash
+git pull
+./launchd/install.sh
+./ios/install.sh                   # 用 iPhone 小组件的才需要
+```
+
+- **下载 ZIP 安装的：** 重新下载，替换原来的文件夹（位置不变，Übersicht 才能找到 `widget/`），再运行上面的安装脚本。
+- **手动把文件放进 Scriptable 的：** 重新复制那两个文件，自己改过的 `CONFIG` 会被覆盖。
+- 在小组件里选好的球队和选手会保留。
+- 如果桌面上没有变化，重启一次 Übersicht。
+
+**2026 年 12 月 22 日之前 clone 过的：** 提交历史重写过，`git pull` 会提示分支分叉。这一次需要重新下载
+（见[安装](#安装)），以后按上面的步骤更新即可。
 
 ## 配置
 
