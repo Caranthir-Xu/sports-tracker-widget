@@ -22,7 +22,8 @@ Read this before touching `ios/`. Sport-specific iOS notes are in the sport's ow
 - A sport with no subjects (turned off on the Mac, or deleted from `CONFIG`) is left out everywhere; a widget
   whose parameter names it behaves as if the parameter were empty.
 - Widgets show at most `WIDGET_SUBJECTS` per sport (F1 2, NHL 1, badminton 2), those playing soonest
-  (`forWidget`); the large one fits more when only one or two sports are followed (`LARGE_SUBJECTS`); the detail page shows everyone.
+  (`forWidget`); the large one instead shows each sport's
+  next event, then the other followed ones in the order they play while they fit (`forLarge`, `leastHeight`); the detail page shows everyone.
 - NHL widget colours: bright team colours are darkened (`darken`) so white text stays readable.
 - Install/update: `./ios/install.sh` copies both files to
   `~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents`.
@@ -49,9 +50,14 @@ Read this before touching `ios/`. Sport-specific iOS notes are in the sport's ow
   top/center/bottomAlignContent — no left/right (a `rightAlignContent()` call crashed the widget).
 - After installing, iOS keeps showing each home-screen widget's old snapshot until it refreshes
   (each widget separately; re-pick the script in Edit Widget to force it).
-- F1 on iOS mirrors the desktop racing style. Widgets can't slant text, so they use
-  `raceFont()` (HelveticaNeue-CondensedBlack) upright, show car numbers in a readable tint of the
-  team colour (`lighten`), and draw the start lights (`lightsImage`) with DrawContext. The detail page (HTML) uses the same CSS as the
+- F1 widgets mirror the desktop card: team colour → near black → team colour on a diagonal with a carbon weave
+  (`f1Stops`, band option `carbon`), `raceFont()` = HelveticaNeue-BoldItalic, countdown panel (`f1Count`),
+  driver rows (`f1Driver`) with the team emblem as a watermark. The emblem is painted into the row background
+  and covered with the team colour (`driverBackground`), because DrawContext can't draw images translucent.
+  Car numbers use a readable tint of the team colour (`lighten`); start lights are `lightsImage`.
+  `f1Block` options: `compact` (three-sport large), `rows` (full-width drivers), `full` (F1 alone: bigger, plus
+  the weekend sessions with up to 4 drivers). Small = `f1Small`. The countdown is only as fresh as the last
+  widget refresh (iOS decides, 15+ min). The detail page (HTML) uses the same CSS as the
   desktop, including the timing-tower tables toggled by tapping LATEST / STANDINGS (`tbl()`).
   `Sports Data.js` has `f1Sport()` (= Python `fetch_sport`) for `tables` + `next_round`.
 - Large widget = one full-bleed colour band per followed sport; medium F1 has the chequered strip. Bands, the
@@ -63,3 +69,11 @@ Read this before touching `ios/`. Sport-specific iOS notes are in the sport's ow
 - Widget memory is tight: no large images (flags are emoji via `flag()`, NHL logos via ESPN's
   96 px resizer), the BWF top-500 rank map is cached daily, and `load()` uses a 90 s lock so
   only one widget fetches at a time. Widget errors render as text instead of a blank widget.
+- Layout traps seen on the phone: a flexible spacer is at least ~8 pt wide, so never centre text in a narrow column
+  with spacers (draw it with `textImage`); a fixed-width row wider than the widget pushes ALL content sideways
+  (use width 0 = stretch). iOS 27 on a 402x874 screen has 350x364 large widgets, not Apple's published 364x382.
+  `widgetmock.js` now reproduces these.
+- The large widget adapts to how much is followed: spare height goes to the sports in the order of `UPGRADES`, and
+  each block picks its layout from its height. NHL (`nhlLarge` / `matchup`): many teams = next game only (teams,
+  time, streaks, records); from ~104 pt per team also standing and last game. Badminton: two lines, three lines
+  or a card. F1: driver pairs or full-width rows. Update `leastHeight` / `UPGRADES` when a block changes.

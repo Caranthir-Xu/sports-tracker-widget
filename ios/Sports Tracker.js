@@ -146,6 +146,7 @@ if (!fm.fileExists(IMG_DIR)) fm.createDirectory(IMG_DIR, true);
 const ESPN_NHL = { SJS: "sj", LAK: "la", NJD: "nj", TBL: "tb", UTA: "utah", VGK: "vgk", WSH: "wsh", MTL: "mtl" };
 function pngUrl(url) {
   if (!url) return null;
+  if (url.startsWith("https://media.formula1.com/")) return url; // f_png: already PNG
   const nhl = url.match(/nhl\/svg\/([A-Z]{3})_/);
   if (!nhl) return null; // everything else uses emoji flags
   return `https://a.espncdn.com/combiner/i?img=/i/teamlogos/nhl/500/${ESPN_NHL[nhl[1]] || nhl[1].toLowerCase()}.png&w=96&h=96`;
@@ -179,8 +180,8 @@ async function image(url) {
 }
 
 // ---------- widget building blocks ----------
-// F1 racing type: condensed black, like F1 TV graphics (widgets can't slant text).
-const raceFont = (size) => new Font("HelveticaNeue-CondensedBlack", size);
+// F1 racing type: heavy italic, like the desktop card.
+const raceFont = (size) => new Font("HelveticaNeue-BoldItalic", size);
 const F1_RED = "#ff2a1f";
 function txt(stack, s, size, color, weight) {
   const t = stack.addText(String(s == null ? "" : s));
@@ -222,9 +223,10 @@ function pill(stack, s, color) {
 }
 
 // Circuit outline with S1/S2/S3 colours, drawn to an image.
-function trackImage(track, w) {
+function trackImage(track, w, maxH) {
   if (!track || !track.points) return null;
-  const pad = 4, scale = (w - pad * 2) / track.w, h = track.h * scale + pad * 2;
+  const pad = 4, scale = Math.min((w - pad * 2) / track.w, ((maxH || 1e9) - pad * 2) / track.h), h = track.h * scale + pad * 2;
+  w = track.w * scale + pad * 2;
   const ctx = new DrawContext();
   ctx.size = new Size(w, h);
   ctx.opaque = false;
@@ -233,6 +235,13 @@ function trackImage(track, w) {
   const pts = track.points;
   const cuts = track.sectors || [];
   const bounds = cuts.length === 2 ? [0, cuts[0], cuts[1], pts.length] : [0, pts.length];
+  const outline = new Path();
+  outline.move(P(pts[0]));
+  pts.slice(1).concat([pts[0]]).forEach((p) => outline.addLine(P(p)));
+  ctx.addPath(outline);
+  ctx.setStrokeColor(new Color("#000000", 0.5));
+  ctx.setLineWidth(5);
+  ctx.strokePath();
   for (let i = 0; i < bounds.length - 1; i++) {
     const path = new Path();
     path.move(P(pts[bounds[i]]));
@@ -289,6 +298,17 @@ function lightsImage(ev) {
   return ctx.getImage();
 }
 
+function mix(a, b, t) {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+// Colour at t (0-1) along evenly spaced stops.
+function stopColor(colors, t) {
+  const k = Math.min(colors.length - 2, Math.floor(t * (colors.length - 1)));
+  return mix(colors[k], colors[k + 1], t * (colors.length - 1) - k);
+}
+
 // Widget background painted as one image: horizontal colour bands (left→right gradient each),
 // optionally with a chequered strip on top. iOS stretches a background image to the real widget
 // size, so nothing depends on knowing the exact widget width.
@@ -299,20 +319,29 @@ function bandsBackground(size, bands) {
   ctx.respectScreenScale = false; // 1x is enough for soft gradients and saves ~90% memory vs 3x
   ctx.setFillColor(new Color("#14141a"));
   ctx.fillRect(new Rect(0, 0, size.width, size.height));
-  const mix = (a, b, t) => {
-    const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-    const [x, y] = [p(a), p(b)];
-    return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
-  };
   let y = 0;
   const strips = 48;
   for (const band of bands) {
     const h = Math.round(size.height * band.share);
     for (let i = 0; i < strips; i++) {
       // Opaque strips (alpha pre-mixed over the base) so the 1 px overlaps don't show as seams.
-      const c = mix(band.colors[0], band.colors[1], i / (strips - 1));
-      ctx.setFillColor(new Color(mix("#14141a", c, band.alpha || 1)));
-      ctx.fillRect(new Rect((size.width * i) / strips, y, size.width / strips + 1, h));
+      ctx.setFillColor(new Color(mix("#14141a", stopColor(band.colors, i / (strips - 1)), band.alpha || 1)));
+      if (!band.carbon) { ctx.fillRect(new Rect((size.width * i) / strips, y, size.width / strips + 1, h)); continue; }
+      // F1: diagonal gradient, so the strips lean (drawn beyond both sides to fill the corners).
+      const lean = h * 0.45, step = (size.width + lean) / strips, x = i * step;
+      const p = new Path();
+      p.move(new Point(x, y)); p.addLine(new Point(x + step + 1, y));
+      p.addLine(new Point(x + step + 1 - lean, y + h)); p.addLine(new Point(x - lean, y + h)); p.closeSubpath();
+      ctx.addPath(p);
+      ctx.fillPath();
+    }
+    if (band.carbon) { // faint carbon weave
+      ctx.setStrokeColor(new Color("#ffffff", 0.035));
+      ctx.setLineWidth(1);
+      for (let x = -h; x < size.width; x += 5) {
+        const p = new Path(); p.move(new Point(x, y)); p.addLine(new Point(x + h, y + h));
+        ctx.addPath(p); ctx.strokePath();
+      }
     }
     if (band.checker) {
       const sq = 3;
@@ -328,9 +357,9 @@ function bandsBackground(size, bands) {
   return ctx.getImage();
 }
 
-const BAND_COLORS = (sport) => sport.id === "f1" ? f1Colors(sport) : sport.id === "badminton" ? ["#0e7052", "#0a2a20"]
+const BAND_COLORS = (sport) => sport.id === "f1" ? f1Stops(sport) : sport.id === "badminton" ? ["#0e7052", "#0a2a20"]
   : sport.subjects.length === 1 && sport.subjects[0].color ? [darken(sport.subjects[0].color, 95), sport.subjects[0].color.toLowerCase() === "#006d75" ? "#0c2a2e" : "#14161a"]
-  : sport.subjects.length > 1 ? sport.subjects.slice(0, 2).map((s) => darken(s.color, 70)) : ["#2a2d35", "#1a1c21"];
+  : ["#2a2d35", "#14161a"]; // several teams: neutral, each card has its team's colour
 
 function addImage(stack, image) {
   const wi = stack.addImage(image);
@@ -343,54 +372,201 @@ function f1Colors(sport) {
   return [(sport.subjects[0] || {}).color || "#ED1131", (sport.subjects[1] || {}).color || "#4781D7"];
 }
 
+// First driver's colour -> near black -> second driver's colour (= the desktop card).
+const f1Stops = (sport) => { const [a, b] = f1Colors(sport); return [mix("#14141a", a, 0.62), "#17171d", mix("#14141a", b, 0.6)]; };
+
+// Text rows aligned to a side: Scriptable's vertical stacks can't align their children.
+function line(parent, side, fill) {
+  const r = hstack(parent, side === "center" ? 0 : 3);
+  if (side !== "left") r.addSpacer();
+  fill(r);
+  if (side !== "right") r.addSpacer();
+}
+
+// Text drawn at exact positions. A flexible spacer is at least ~8 pt wide on iOS, so centring text
+// in a narrow column with spacers would cut it off. items: [text, centre x, y, size, color, font]
+function textImage(w, h, items) {
+  const ctx = new DrawContext();
+  ctx.size = new Size(w, h);
+  ctx.opaque = false;
+  ctx.respectScreenScale = true;
+  ctx.setTextAlignedCenter();
+  for (const [s, x, y, size, color, font] of items) {
+    ctx.setFont(font || raceFont(size));
+    ctx.setTextColor(color);
+    ctx.drawTextInRect(String(s), new Rect(x - 30, y, 60, size * 1.4));
+  }
+  return ctx.getImage();
+}
+
+// DAYS : HRS : MIN (static: iOS refreshes widgets every 15+ min).
+function f1Digits(parent, ev, size, colWidth) {
+  const p = parts(Date.parse(ev.start) - Date.now()), unitSize = size > 22 ? 7 : 6, sep = 9, items = [];
+  [["DAYS", p.d], ["HRS", p.h], ["MIN", p.m]].forEach(([unit, n], i) => {
+    const x = i * (colWidth + sep) + colWidth / 2;
+    if (i) items.push([":", x - (colWidth + sep) / 2, 0, Math.round(size * 0.85), new Color("#ffffff", 0.3)]);
+    items.push([String(n).padStart(2, "0"), x, 0, size, C.text]);
+    items.push([unit, x, size * 1.17, unitSize, C.dim, Font.boldSystemFont(unitSize)]);
+  });
+  addImage(parent, textImage(colWidth * 3 + sep * 2, Math.ceil(size * 1.17 + unitSize * 1.3), items));
+}
+
+// Countdown panel (= desktop .count): red edge, DAYS : HRS : MIN, session and start time.
+function f1Count(parent, ev, big, compact) {
+  const h = big ? 46 : compact ? 33 : 36, box = hstack(parent, 0);
+  box.size = new Size(0, h);
+  box.cornerRadius = 9;
+  box.backgroundColor = new Color("#000000", 0.42);
+  const edge = box.addStack();
+  edge.size = new Size(3, h);
+  edge.backgroundColor = new Color(F1_RED);
+  edge.addSpacer();
+  box.addSpacer(big ? 8 : 6);
+  if (ev.status === "live") {
+    txt(box, "LIGHTS OUT", big ? 24 : 19, C.win, "race");
+  } else {
+    f1Digits(box, ev, big ? 27 : 20, big ? 40 : 31);
+  }
+  const when = vstack(box, big ? 3 : 1);
+  line(when, "right", (r) => { txt(r, String(ev.subtitle || "").toUpperCase(), big ? 11 : 10, C.text, "race"); addImage(r, lightsImage(ev)); });
+  line(when, "right", (r) => { txt(r, relDay(ev, T.en), 9, C.dim); txt(r, clock(ev.start), big ? 15 : 13, C.text, "race"); });
+  box.addSpacer(8);
+}
+
+// Driver row background: team colour fading to dark over the faint team emblem (= desktop .tlogo).
+// The emblem is painted first and covered at 80-88%, because DrawContext can't draw images translucent.
+async function driverBackground(s, w, h, hot) {
+  const W = Math.round(w) * 2, H = Math.round(h) * 2, ctx = new DrawContext();
+  ctx.size = new Size(W, H);
+  ctx.opaque = true;
+  ctx.respectScreenScale = false; // already 2x
+  ctx.setFillColor(new Color("#17171d"));
+  ctx.fillRect(new Rect(0, 0, W, H));
+  const url = teamLogo(s.team), logo = url ? await image(url) : null;
+  if (logo) {
+    const lh = H * 1.35, lw = (lh * logo.size.width) / logo.size.height;
+    ctx.drawImageInRect(logo, new Rect(W * 0.45 - lw / 2, (H - lh) / 2, lw, lh));
+  }
+  const c = hot ? "#ffb340" : s.color || "#888888", n = 40;
+  for (let i = 0; i < n; i++) { // whole pixels: translucent strips must not overlap
+    const x0 = Math.round((W * i) / n), x1 = Math.round((W * (i + 1)) / n);
+    ctx.setFillColor(new Color(mix(mix("#17171d", c, 0.62), mix("#17171d", c, 0.16), i / (n - 1)), w < 200 ? 0.88 : 0.8)); // fainter where text sits on it
+    ctx.fillRect(new Rect(x0, 0, x1 - x0, H));
+  }
+  return ctx.getImage();
+}
+
+const shortTeam = (t) => String(t || "").replace(/ (Racing|F1 Team)$/, "");
+
+// One driver: number, name + team, latest result and championship place. `wide` = a full-width row.
+// The stack itself stretches (width 0); `w` only sets the proportions of its background.
+async function f1Driver(parent, s, w, h, wide) {
+  const low = h < 34; // short rows need smaller text
+  const r = hstack(parent, 4);
+  r.size = new Size(0, h);
+  r.setPadding(0, 6, 0, 8);
+  r.cornerRadius = 7;
+  r.backgroundImage = await driverBackground(s, w, h, isHot(s.last));
+  const ns = wide ? 21 : 17, nw = wide ? 28 : 23;
+  addImage(r, textImage(nw, Math.ceil(ns * 1.2), [[s.badge, nw / 2, 0, ns, new Color(lighten(s.color, 138))]]));
+  const who = vstack(r, 0);
+  txt(who, s.short, wide && !low ? 16 : 13, C.text, "race");
+  txt(who, shortTeam(s.team), wide && !low ? 9 : 7, C.dim);
+  r.addSpacer();
+  const lt = latestF1(s), rk = s.ranking, ch = rk && rk.change;
+  // Places gained or lost since the last round.
+  const moved = (x, n) => { if (n) txt(x, n > 0 ? `▲${n}` : `▼${-n}`, 7, n > 0 ? C.win : C.loss, "bold"); };
+  const stat = (value, label, change) => {
+    const col = vstack(r, 0);
+    col.size = new Size(wide ? 58 : 34, 0);
+    line(col, "right", (x) => {
+      txt(x, value, wide && !low ? 17 : 13, C.text, "race");
+      if (wide) moved(x, change);
+    });
+    line(col, "right", (x) => { txt(x, label, wide && !low ? 9 : 7, C.dim); if (!wide) moved(x, change); });
+  };
+  stat(lt.value, wide ? lt.label : "LATEST");
+  stat(rk ? `P${rk.position}` : "–", rk && (wide || !ch) ? `${Math.round(rk.points)} pts` : "", ch); // narrow: no room for both
+}
+
+// opts.compact: the band of the three-sport large widget; opts.rows: full-width driver rows;
+// opts.full: F1 has the large widget to itself (bigger, with the weekend sessions).
 async function f1Block(parent, sport, opts) {
   const ev = (sport.subjects.find((s) => s.next) || {}).next;
+  const gap = opts.compact ? 3 : 6, width = largeSize().width - 28;
   const top = hstack(parent, 6);
-  const left = vstack(top, 2);
+  const left = vstack(top, 1);
   const lbl = hstack(left, 5);
-  txt(lbl, "F1", 13, new Color(F1_RED), "race");
+  txt(lbl, "F1", opts.compact ? 11 : 13, new Color(F1_RED), "race");
   if (sport.next_round) pill(lbl, `ROUND ${sport.next_round}`, new Color("#ffffff", 0.16));
   if (ev && ev.status === "live") pill(lbl, "LIVE", C.live);
+  if (ev && ev.location) txt(lbl, ev.location, 9, C.dim);
   if (ev) {
     const row = hstack(left, 5);
-    if (ev.country) txt(row, flag(ev.country), 12);
-    txt(row, shortTitle(ev.title).toUpperCase(), opts.compact ? 14 : 16, C.text, "race");
-    const p = parts(Date.parse(ev.start) - Date.now());
-    const cd = hstack(left, 5);
-    txt(cd, ev.subtitle, 11, C.dim, "race");
-    txt(cd, ev.status === "live" ? "LIGHTS OUT" : p.d ? `${p.d}D ${p.h}H ${p.m}M` : `${p.h}H ${p.m}M`, opts.compact ? 18 : 21, C.text, "race");
-    addImage(cd, lightsImage(ev));
-    if (!opts.compact) txt(left, `${relDay(ev, T.en)} · ${clock(ev.start)}`, 10, C.dim);
+    if (ev.country) txt(row, flag(ev.country), opts.compact ? 14 : 16);
+    txt(row, shortTitle(ev.title).toUpperCase(), opts.compact ? 16 : 19, C.text, "race");
   } else {
     txt(left, "Season complete", 12, C.dim);
   }
   top.addSpacer();
   if (ev && ev.track && opts.track) {
-    const im = trackImage(ev.track, opts.compact ? 78 : 92);
+    const im = trackImage(ev.track, 96, opts.compact ? 32 : opts.full ? 58 : 42);
     if (im) addImage(top, im);
   }
-  parent.addSpacer(opts.compact ? 3 : 5);
+  if (ev) { parent.addSpacer(gap); f1Count(parent, ev, opts.full, opts.compact); }
+  const n = sport.subjects.length, sessions = opts.full && n <= 4; // more drivers need the room
+  if (ev && sessions && (ev.sessions || []).length) {
+    parent.addSpacer(gap);
+    const strip = hstack(parent, 4);
+    for (const x of ev.sessions) {
+      const c = vstack(strip, 0), on = x.start === ev.start;
+      c.setPadding(4, 2, 4, 2);
+      c.cornerRadius = 5;
+      c.backgroundColor = on ? new Color(mix("#14141a", f1Colors(sport)[0], 0.75)) : new Color("#ffffff", 0.08);
+      line(c, "center", (r) => txt(r, { "Sprint Quali": "SQ", Sprint: "SPR", Qualifying: "QUALI", Race: "RACE" }[x.name] || x.name, 11, x.status === "final" ? C.dim : C.text, "race"));
+      line(c, "center", (r) => txt(r, weekday(x.start), 8, C.dim));
+    }
+  }
+  if (opts.rows) {
+    const h = opts.full ? Math.min(52, Math.floor((sessions ? 172 : 212) / n) - 5) : Math.min(42, Math.floor((opts.height - 88) / n) - 4); // room left
+    for (const s of sport.subjects) { parent.addSpacer(opts.full ? 5 : 4); await f1Driver(parent, s, width, h, true); }
+    return;
+  }
+  parent.addSpacer(gap);
+  const h = opts.compact ? Math.max(27, Math.min(36, Math.floor(((opts.height || 0) - 72) / Math.ceil(n / 2)) - 3)) : 34;
+  if (n === 1) { await f1Driver(parent, sport.subjects[0], width, h, true); return; }
+  for (let i = 0; i < n; i += 2) {
+    if (i) parent.addSpacer(gap);
+    const two = sport.subjects.slice(i, i + 2), pair = hstack(parent, 6);
+    for (const s of two) await f1Driver(pair, s, two.length > 1 ? (width - 6) / 2 : width, h, two.length === 1);
+  }
+}
+
+// Small widget: next session with the countdown and where the drivers stand.
+function f1Small(w, sport, ev) {
+  w.setPadding(14, 12, 12, 12);
+  const lbl = hstack(w, 5);
+  txt(lbl, "F1", 13, new Color(F1_RED), "race");
+  if (ev.status === "live") pill(lbl, "LIVE", C.live);
+  lbl.addSpacer();
+  if (ev.country) txt(lbl, flag(ev.country), 14);
+  w.addSpacer(2);
+  txt(w, shortTitle(ev.title).toUpperCase(), 16, C.text, "race"); // shrinks to fit
+  w.addSpacer();
+  if (ev.status === "live") txt(w, "LIGHTS OUT", 20, C.win, "race");
+  else {
+    f1Digits(w, ev, 25, 36);
+  }
+  w.addSpacer(4);
+  txt(w, String(ev.subtitle || "").toUpperCase(), 10, C.text, "race");
+  txt(w, `${relDay(ev, T.en)} ${clock(ev.start)}`, 9, isHot(ev) ? C.amber : C.dim);
+  w.addSpacer(4);
+  const who = hstack(w, 4);
   for (const s of sport.subjects) {
-    const r = hstack(parent, 6);
-    r.setPadding(opts.compact ? 2 : 3, 4, opts.compact ? 2 : 3, 8);
-    r.cornerRadius = 6;
-    r.backgroundColor = isHot(s.last) ? new Color("#ffb340", 0.18) : new Color(s.color || "#888888", 0.3);
-    const num = hstack(r); // fixed width, so the names line up
-    num.size = new Size(opts.compact ? 18 : 20, 0);
-    txt(num, s.badge, opts.compact ? 15 : 17, new Color(lighten(s.color, 138)), "race");
-    txt(r, s.short, opts.compact ? 14 : 15, C.text, "race");
-    const lg = teamLogo(s.team, 48);
-    if (lg) { const im = await img(r, lg, opts.compact ? 14 : 16); if (im) im.imageOpacity = 0.55; }
-    r.addSpacer();
-    const lt = latestF1(s);
-    txt(r, lt.value, opts.compact ? 14 : 15, C.text, "race");
-    txt(r, lt.label, 9, C.dim);
-    txt(r, "·", 9, C.faint);
-    txt(r, s.ranking ? `P${s.ranking.position}` : "–", opts.compact ? 14 : 15, C.text, "race");
-    const ch = s.ranking && s.ranking.change;
-    if (ch) txt(r, ch > 0 ? `▲${ch}` : `▼${-ch}`, 8, new Color(ch > 0 ? "#30d158" : "#ff6961"), "bold"); // since last round
-    txt(r, s.ranking ? `${Math.round(s.ranking.points)} PTS` : "", 9, C.dim);
-    if (!opts.compact) parent.addSpacer(2);
+    if (!s.ranking) continue;
+    txt(who, s.short, 11, new Color(lighten(s.color, 138)), "race");
+    txt(who, `P${s.ranking.position}`, 11, C.text, "race");
+    who.addSpacer(4);
   }
 }
 
@@ -411,12 +587,20 @@ function latestF1(s) {
 
 // ---------- NHL ----------
 // Faint ice markings drawn as the matchup background (same layout as the desktop RinkLines).
-function rinkImage() {
+// tint: { color, right } = the followed team's colour, strongest on its side.
+function rinkImage(tint) {
   const w = 400, h = 100;
   const ctx = new DrawContext();
   ctx.size = new Size(w, h);
   ctx.opaque = false;
   ctx.respectScreenScale = false; // faint lines; 1x keeps widget memory low
+  if (tint) {
+    for (let i = 0; i < 40; i++) {
+      const t = i / 39;
+      ctx.setFillColor(new Color(mix(darken(tint.color, 105), "#1a1e24", Math.min(1, (tint.right ? 1 - t : t) * 1.35))));
+      ctx.fillRect(new Rect(i * 10, 0, 10, h));
+    }
+  }
   const line = (x1, y1, x2, y2, color, width) => {
     const p = new Path(); p.move(new Point(x1, y1)); p.addLine(new Point(x2, y2));
     ctx.addPath(p); ctx.setStrokeColor(color); ctx.setLineWidth(width); ctx.strokePath();
@@ -459,20 +643,19 @@ async function nhlBlock(parent, sport, opts) {
   if (ev && ev.competitors) {
     // Matchup on a faint ice sheet.
     const m = hstack(parent, 6);
-    m.setPadding(opts.compact ? 3 : 6, 10, opts.compact ? 3 : 6, 10);
+    m.setPadding(opts.compact ? 3 : 6, 4, opts.compact ? 3 : 6, 4);
     m.cornerRadius = 12;
     m.backgroundColor = isHot(ev) && ev.status !== "live" ? new Color("#ffb340", 0.16) : new Color("#e1f5ff", 0.07);
     m.backgroundImage = rinkImage();
-    // Equal fixed-width team columns + full-width centred rows keep the score dead centre.
-    const team = async (c, right) => {
+    // Equal fixed-width team columns with centred contents keep the time dead centre.
+    const team = async (c) => {
       const t = vstack(m, 1);
-      t.size = new Size(46, 0);
-      await img(t, c.logo, opts.compact ? 20 : 26);
-      txt(t, c.short, 11, C.text, "heavy");
+      t.size = new Size(58, 0);
+      await centred(t, (r) => img(r, c.logo, opts.compact ? 20 : 26));
+      await centred(t, (r) => txt(r, c.short, 11, C.text, "heavy"));
       if (!opts.compact) {
-        const st = streakOf(c);
-        if (c.record) txt(t, c.record, 8, C.dim);
-        if (st) pill(t, `${st.code}${st.n}`, new Color(st.code === "W" ? "#30d158" : "#ff453a", 0.35));
+        if (c.record) await centred(t, (r) => txt(r, c.record, 8, C.dim));
+        await centred(t, (r) => streakPill(r, c));
       }
     };
     await team(ev.competitors[0]);
@@ -484,34 +667,131 @@ async function nhlBlock(parent, sport, opts) {
     else {
       line((r) => txt(r, `${relDay(ev, T.en)} · ${countdown(ev)}`, 9, accent, "semi"));
     }
-    await team(ev.competitors[1], true);
+    await team(ev.competitors[1]);
   } else {
     txt(parent, "No upcoming games", 11, C.dim);
   }
-  // Last game as a scoreboard capsule: away · FINAL · home, loser dimmed.
-  const last = s.last;
-  if (last && last.competitors) {
+  if (s.last && s.last.competitors) {
     parent.addSpacer(opts.compact ? 2 : 5);
-    const row = hstack(parent, 5);
-    row.setPadding(opts.compact ? 2 : 4, 8, opts.compact ? 2 : 4, 8);
-    row.cornerRadius = 9;
-    row.backgroundColor = isHot(last) ? new Color("#ffb340", 0.16) : new Color("#000000", 0.3);
-    const [a, b] = last.competitors;
-    const col = (c) => (c.winner === false ? C.faint : C.text);
-    await img(row, a.logo, 16);
-    txt(row, a.short, 10, col(a), "bold");
-    txt(row, a.score, 15, col(a), "round");
-    row.addSpacer();
-    const suffix = ((last.result || {}).summary || "").match(/\b(OT|SO)\b/);
-    const mid = vstack(row, 0);
-    txt(mid, `FINAL${suffix ? "/" + suffix[1] : ""}`, 8, C.dim, "heavy");
-    if (!opts.compact) txt(mid, relDay(last, T.en), 8, C.faint);
-    row.addSpacer();
-    txt(row, b.score, 15, col(b), "round");
-    txt(row, b.short, 10, col(b), "bold");
-    await img(row, b.logo, 16);
-    const o = (last.result || {}).outcome;
-    if (o) pill(row, o === "win" ? "W" : "L", o === "win" ? new Color("#30d158", 0.5) : new Color("#ff453a", 0.5));
+    await lastGame(parent, s, opts.compact ? 20 : 27);
+  }
+}
+
+async function centred(parent, fill) {
+  const r = hstack(parent, 0);
+  r.addSpacer();
+  await fill(r);
+  r.addSpacer();
+}
+
+function streakPill(row, c) {
+  const st = streakOf(c);
+  if (st) pill(row, `${st.code}${st.n}`, new Color(st.code === "W" ? "#30d158" : "#ff453a", 0.45));
+}
+
+// Last game as a scoreboard capsule: away · FINAL · home, loser dimmed. Both sides stretch
+// equally, so FINAL sits in the middle.
+async function lastGame(parent, s, h) {
+  const last = s.last, row = hstack(parent, 0);
+  row.size = new Size(0, h);
+  row.setPadding(0, 8, 0, 8);
+  row.cornerRadius = 9;
+  row.backgroundColor = isHot(last) ? new Color("#ffb340", 0.16) : new Color("#000000", 0.3);
+  const [a, b] = last.competitors;
+  const col = (c) => (c.winner === false ? C.faint : C.text);
+  const o = (last.result || {}).outcome;
+  const left = hstack(row, 5);
+  left.size = new Size(0, h);
+  await img(left, a.logo, 16);
+  txt(left, a.short, 10, col(a), "bold");
+  txt(left, a.score, 15, col(a), "round");
+  left.addSpacer();
+  const suffix = ((last.result || {}).summary || "").match(/\b(OT|SO)\b/);
+  const mid = vstack(row, 0);
+  mid.size = new Size(70, 0);
+  await centred(mid, (r) => txt(r, `FINAL${suffix ? "/" + suffix[1] : ""}`, 8, C.dim, "heavy"));
+  if (h >= 24) await centred(mid, (r) => txt(r, relDay(last, T.en), 8, C.faint));
+  const right = hstack(row, 5);
+  right.size = new Size(0, h);
+  right.addSpacer();
+  txt(right, b.score, 15, col(b), "round");
+  txt(right, b.short, 10, col(b), "bold");
+  await img(right, b.logo, 16);
+  if (o) pill(right, o === "win" ? "W" : "L", o === "win" ? new Color("#30d158", 0.5) : new Color("#ff453a", 0.5));
+}
+
+// ---- NHL in the large widget: every team gets the same height, and the content follows from it ----
+
+// Next game in a box of height h: both teams with their streaks, time in the middle.
+async function matchup(parent, s, h) {
+  const ev = s.next, m = hstack(parent, 0);
+  m.size = new Size(0, h);
+  m.setPadding(0, 6, 0, 6);
+  m.cornerRadius = 11;
+  if (!ev || !ev.competitors) {
+    m.backgroundColor = new Color("#000000", 0.25);
+    m.addSpacer();
+    await img(m, s.image, 18);
+    txt(m, `  ${s.short} · No upcoming games`, 10, C.dim);
+    m.addSpacer();
+    return;
+  }
+  const [a, b] = ev.competitors, big = h >= 78;
+  m.backgroundImage = rinkImage({ color: s.color || "#444444", right: b.short === s.short });
+  const names = async (t, c, wrap) => {
+    await wrap(t, (r) => txt(r, c.short, big ? 14 : h >= 38 ? 13 : 12, C.text, "heavy"));
+    if (h >= 50 && c.record) await wrap(t, (r) => txt(r, c.record, 8, C.dim));
+    await wrap(t, (r) => streakPill(r, c));
+  };
+  const team = async (c, right) => {
+    if (big) { // logo above the name
+      const t = vstack(m, 1);
+      t.size = new Size(78, 0);
+      await centred(t, (r) => img(r, c.logo, Math.min(72, h - 45)));
+      await names(t, c, centred);
+      return;
+    }
+    const box = hstack(m, 0); // logo beside the name, mirrored on the right
+    const size = Math.min(40, h - 10), logo = () => img(box, c.logo, size);
+    box.size = new Size(size + 57, 0); // exact, so no flexible spacer is needed
+    if (!right) { await logo(); box.addSpacer(3); }
+    const t = vstack(box, 1);
+    t.size = new Size(54, 0);
+    await names(t, c, centred);
+    if (right) { box.addSpacer(3); await logo(); }
+  };
+  await team(a, false);
+  const mid = vstack(m, big ? 2 : 0), accent = new Color(lighten(s.color, 205));
+  // No live score in widgets (iOS refreshes them too rarely); the detail page has it.
+  await centred(mid, (r) => txt(r, clock(ev.start), h >= 90 ? 24 : h >= 56 ? 20 : 15, C.text, "semi"));
+  await centred(mid, (r) => (ev.status === "live" ? txt(r, "● LIVE", 9, C.live, "bold")
+    : txt(r, h >= 56 ? `${relDay(ev, T.en)} · ${countdown(ev)}` : relDay(ev, T.en), 9, accent, "semi")));
+  await team(b, true);
+}
+
+// height = room for the whole block. Many teams: next games only; with room to spare also the
+// standing and the last game of each.
+async function nhlLarge(parent, sport, height) {
+  const n = sport.subjects.length, gap = 4;
+  const h = Math.min(270, Math.floor((height - gap * (n - 1)) / n));
+  for (let i = 0; i < n; i++) {
+    const s = sport.subjects[i], r = s.ranking;
+    const last = s.last && s.last.competitors && h >= (n === 1 ? 80 : 104);
+    if (i) parent.addSpacer(gap);
+    if (!last) { await matchup(parent, s, h); continue; }
+    const top = hstack(parent, 5), lastH = h >= 104 ? 24 : 20;
+    top.size = new Size(0, 14);
+    const accent = new Color(lighten(s.color, 205));
+    txt(top, h >= 104 ? s.name : "NHL", 10, C.text, "bold");
+    top.addSpacer();
+    if (r) txt(top, `${r.label} #${r.position} · ${r.points} pts`, 9, accent, "bold");
+    if (r && r.change) txt(top, r.change > 0 ? `▲${r.change}` : `▼${-r.change}`, 9, r.change > 0 ? C.win : C.loss, "bold"); // since last game
+    const note = r && r.note && h >= 130;
+    if (note) txt(parent, r.note, 9, C.dim);
+    parent.addSpacer(2);
+    await matchup(parent, s, h - 14 - 2 - 3 - lastH - (note ? 11 : 0));
+    parent.addSpacer(3);
+    await lastGame(parent, s, lastH);
   }
 }
 
@@ -519,38 +799,52 @@ async function nhlBlock(parent, sport, opts) {
 async function badmintonBlock(parent, sport, opts) {
   const zh = ZH_SPORTS.indexOf(sport.id) >= 0;
   const L = zh ? T.zh : T.en;
-  txt(parent, `🏸 ${sport.name}`, 9, new Color("#e1fff0", 0.7), "bold");
+  const outer = parent;
+  txt(outer, `🏸 ${sport.name}`, 9, new Color("#e1fff0", 0.7), "bold");
+  // Large widget: room per subject decides between two lines, three lines, and a roomy card.
+  const n0 = sport.subjects.length, per = opts.height ? Math.floor((opts.height - 12) / n0) : 42;
+  const card = per >= 72, k = card ? 3 : 0;
   for (const s of sport.subjects) {
-    parent.addSpacer(opts.compact ? 2 : 3);
+    outer.addSpacer(card ? 5 : opts.height ? Math.max(2, Math.min(12, per - 40)) : 3);
+    parent = outer;
+    if (card) {
+      parent = vstack(outer, 4);
+      parent.size = new Size(0, Math.min(110, per - 5));
+      parent.setPadding(0, 10, 0, 10);
+      parent.cornerRadius = 10;
+      parent.backgroundColor = new Color("#000000", 0.2);
+      parent.addSpacer();
+    }
     const h = hstack(parent, 5);
-    if (s.country) txt(h, flag(s.country), 11);
-    txt(h, s.name, 12, C.text, "bold");
+    if (s.country) txt(h, flag(s.country), 11 + k);
+    txt(h, s.name, 12 + k, C.text, "bold");
     h.addSpacer();
     const r = s.ranking;
     if (r) {
       txt(h, zh ? ZH_EVENTS[r.label] || r.label : r.label, 10, C.dim, "semi");
-      txt(h, `#${r.position}`, 12, GOLD, "round");
+      txt(h, `#${r.position}`, 12 + k, GOLD, "round");
       if (r.change) txt(h, r.change > 0 ? `▲${r.change}` : `▼${-r.change}`, 9, r.change > 0 ? C.win : C.loss, "bold");
     }
     const n = s.next;
     const nl = hstack(parent, 4);
     txt(nl, L.next, 9, C.faint, "bold");
     if (n) {
-      txt(nl, n.competitors ? `${round(n, zh)} vs ${cname(n.competitors[1], zh)}` : title(n, zh), 10, C.text);
+      txt(nl, n.competitors ? `${round(n, zh)} vs ${cname(n.competitors[1], zh)}` : title(n, zh), card ? 11 : 10, C.text);
       nl.addSpacer();
-      txt(nl, `${relDay(n, L)} · ${countdown(n, zh)}`, 9, isHot(n) ? C.amber : C.dim);
+      txt(nl, `${relDay(n, L)} · ${countdown(n, zh)}`, card ? 10 : 9, isHot(n) ? C.amber : C.dim);
     } else {
       txt(nl, L.none, 10, C.dim);
     }
     const l = s.last;
-    if (l && l.result) {
+    if (l && l.result && per >= 40) {
       const ll = hstack(parent, 4);
       txt(ll, L.last, 9, C.faint, "bold");
       const opp = l.competitors ? cname(l.competitors[1], zh) : "";
-      txt(ll, `${title(l, zh)} ${round(l, zh)} ${l.result.outcome === "win" ? (zh ? "胜" : "W") : (zh ? "负" : "L")} ${opp}`, 10, C.text);
+      txt(ll, `${title(l, zh)} ${round(l, zh)} ${l.result.outcome === "win" ? (zh ? "胜" : "W") : (zh ? "负" : "L")} ${opp}`, card ? 11 : 10, C.text);
       ll.addSpacer();
-      txt(ll, l.result.summary, 9, isHot(l) ? C.amber : C.dim, "semi");
+      txt(ll, l.result.summary, card ? 10 : 9, isHot(l) ? C.amber : C.dim, "semi");
     }
+    if (card) parent.addSpacer();
   }
 }
 
@@ -560,7 +854,7 @@ const COURT_GREEN = ["#0e7052", "#0a2a20"]; // badminton theme (BWF court mats a
 const GOLD = new Color("#ffd76a");
 
 function sportBackground(w, sport) {
-  if (sport.id === "f1") { const [a, b] = f1Colors(sport); w.backgroundGradient = gradient(a, 0.85, b, 0.85); return; }
+  if (sport.id === "f1") { w.backgroundImage = bandsBackground(new Size(170, 170), [{ share: 1, colors: f1Stops(sport), checker: true, carbon: true }]); return; }
   if (sport.id === "badminton") { w.backgroundGradient = gradient(COURT_GREEN[0], 1, COURT_GREEN[1], 1); return; }
   const c = sport.subjects.length === 1 && sport.subjects[0].color;
   w.backgroundGradient = c ? gradient(darken(c, 95), 1, "#0c0e10", 1) : gradient("#2a2d35", 1, "#16181d", 1);
@@ -592,14 +886,11 @@ function staleNote(w, data, sports) {
 // Widgets have room for this many subjects per sport: the ones playing soonest, in the followed
 // order. The detail page shows everyone.
 const WIDGET_SUBJECTS = { f1: 2, nhl: 1, badminton: 2 };
-// The large widget fits more when fewer sports are followed (by number of sports).
-const LARGE_SUBJECTS = { 1: { f1: 6, nhl: 2, badminton: 5 }, 2: { f1: 3, nhl: 1, badminton: 3 } };
-function forWidget(data, limits) {
-  limits = limits || WIDGET_SUBJECTS;
+function forWidget(data) {
   const pick = (sp) => {
     const t = sp.subjects.map((s) => eventTime(s.next));
     return sp.subjects.map((_, i) => i).sort((a, b) => (t[a] === t[b] ? a - b : t[a] < t[b] ? -1 : 1))
-      .slice(0, limits[sp.id] || 2).sort((a, b) => a - b).map((i) => sp.subjects[i]);
+      .slice(0, WIDGET_SUBJECTS[sp.id] || 2).sort((a, b) => a - b).map((i) => sp.subjects[i]);
   };
   return Object.assign({}, data, { sports: data.sports.map((sp) => Object.assign({}, sp, { subjects: pick(sp) })) });
 }
@@ -610,13 +901,14 @@ async function smallWidget(data, param) {
   const n = nextUp(data, param);
   if (!n || !n.ev) { txt(w, "Nothing scheduled", 12, C.dim); return w; }
   sportBackground(w, n.sport);
+  if (n.sport.id === "f1") { f1Small(w, n.sport, n.ev); return w; }
   const zh = ZH_SPORTS.indexOf(n.sport.id) >= 0;
   const L = zh ? T.zh : T.en;
   const ev = n.ev;
-  txt(w, n.sport.id === "f1" ? "FORMULA 1" : n.sport.name, 9, C.dim, "bold");
+  txt(w, n.sport.name, 9, C.dim, "bold");
   w.addSpacer(4);
-  txt(w, n.sport.id === "f1" ? shortTitle(ev.title) : n.subject.name, 13, C.text, "bold");
-  txt(w, ev.competitors ? (zh ? `${round(ev, zh)} vs ${cname(ev.competitors[1], zh)}` : ev.subtitle) : (n.sport.id === "f1" ? ev.subtitle : title(ev, zh)), 11, C.dim);
+  txt(w, n.subject.name, 13, C.text, "bold");
+  txt(w, ev.competitors ? (zh ? `${round(ev, zh)} vs ${cname(ev.competitors[1], zh)}` : ev.subtitle) : title(ev, zh), 11, C.dim);
   w.addSpacer();
   if (ev.status === "live") pill(w, L.live, C.live);
   txt(w, isDateOnly(ev) ? relDay(ev, L) : clock(ev.start), 24, C.text, "round");
@@ -632,8 +924,8 @@ async function mediumWidget(data, param) {
   if (sport.id === "f1") {
     const L = largeSize();
     w.backgroundImage = bandsBackground(new Size(L.width, Math.round(L.width * 0.47)),
-      [{ share: 1, colors: f1Colors(sport), alpha: 0.9, checker: true }]);
-    w.setPadding(14, 14, 10, 14);
+      [{ share: 1, colors: f1Stops(sport), checker: true, carbon: true }]);
+    w.setPadding(13, 14, 9, 14);
     await f1Block(w, sport, { track: true, note: true });
   } else {
     w.setPadding(12, 14, 12, 14);
@@ -643,45 +935,81 @@ async function mediumWidget(data, param) {
   return w;
 }
 
-// Large widget size in points, by screen size (Apple's published widget sizes).
+// Large widget size in points, by screen size (Apple's published widget sizes; 402x874 measured on iOS 27).
 function largeSize() {
   const sc = Device.screenSize();
   const w = Math.min(sc.width, sc.height), h = Math.max(sc.width, sc.height);
   const table = [[440, 956, 382, 400], [430, 932, 364, 382], [428, 926, 364, 382], [414, 896, 360, 379],
-    [402, 874, 364, 382], [393, 852, 338, 354], [390, 844, 338, 354], [375, 812, 329, 345],
+    [402, 874, 350, 364], [393, 852, 338, 354], [390, 844, 338, 354], [375, 812, 329, 345],
     [360, 780, 329, 345], [414, 736, 348, 357], [375, 667, 321, 324], [320, 568, 292, 311]];
   const hit = table.find(([sw, sh]) => sw === Math.round(w) && sh === Math.round(h));
   return hit ? new Size(hit[2], hit[3]) : new Size(Math.round(w * 0.86), Math.round(w * 0.9));
+}
+
+const BAND_PAD = { f1: 11, nhl: 10, badminton: 8 };
+// Heights (points) for n subjects in the large widget. Least: enough to show them at all.
+function leastHeight(id, n, count) {
+  if (id === "f1") return count > 1 ? 72 + 30 * Math.ceil(n / 2) : 280;
+  if (id === "nhl") return n === 1 && count > 1 ? 82 : 36 * n;
+  return 12 + 30 * n;
+}
+// Steps the spare height is spent on, in this order: [sport, height for n subjects, all or nothing].
+// NHL: 48 shows streaks and records, 108 also the last game. Badminton: 42 adds the last match, 76 is a card.
+const UPGRADES = [
+  ["nhl", (n) => 48 * n], ["badminton", (n) => 12 + 42 * n, true], ["f1", (n) => 88 + 30 * n, true],
+  ["nhl", (n) => 108 * n], ["badminton", (n) => 12 + 76 * n, true], ["f1", (n) => 88 + 42 * n],
+];
+
+// What the large widget shows: every sport's next event, then the other followed ones in the
+// order they play, as many as fit; then the room left makes the blocks bigger.
+function forLarge(data, height) {
+  const count = data.sports.length, queue = [];
+  const picked = data.sports.map(() => []);
+  data.sports.forEach((sp, k) => sp.subjects.forEach((s, i) => queue.push({ k, i, s, t: eventTime(s.next) })));
+  queue.sort((a, b) => (a.t === b.t ? a.k - b.k || a.i - b.i : a.t < b.t ? -1 : 1));
+  const need = () => data.sports.reduce((sum, sp, k) => sum + BAND_PAD[sp.id] + leastHeight(sp.id, picked[k].length || 1, count), 0);
+  const rest = queue.filter((q) => picked[q.k].length || !picked[q.k].push(q.s));
+  for (const q of rest) {
+    picked[q.k].push(q.s);
+    if (need() > height) picked[q.k].pop();
+  }
+  let spare = Math.max(0, height - need());
+  const heights = data.sports.map((sp, k) => BAND_PAD[sp.id] + leastHeight(sp.id, picked[k].length, count));
+  for (const [id, target, whole] of UPGRADES) {
+    const k = data.sports.findIndex((sp) => sp.id === id);
+    if (k < 0) continue;
+    const want = BAND_PAD[id] + target(picked[k].length) - heights[k];
+    if (want <= 0 || (whole && want > spare)) continue;
+    const add = Math.min(want, spare);
+    heights[k] += add;
+    spare -= add;
+  }
+  heights.forEach((h, k) => { heights[k] = h + spare / count; });
+  const total = heights.reduce((a, b) => a + b, 0);
+  return { sports: data.sports.map((sp, k) => Object.assign({}, sp, { subjects: picked[k] })), share: heights.map((h) => h / total) };
 }
 
 // Large: one full-bleed colour band per followed sport (F1 / NHL / badminton). The bands and the F1 chequered
 // strip are one background image (stretched by iOS to the real size); content stacks are
 // transparent with heights in the same proportions.
 async function largeWidget(data) {
-  const count = data.sports.length;
-  data = forWidget(data, LARGE_SUBJECTS[count]);
+  const size = largeSize(), { sports, share } = forLarge(data, size.height), count = sports.length;
   const w = new ListWidget();
   w.setPadding(0, 0, 0, 0);
-  const size = largeSize();
-  const share = { f1: 0.35, nhl: 0.29, badminton: 0.36 }; // tuned to content height
-  const total = data.sports.reduce((a, sp) => a + (share[sp.id] || 0.33), 0);
-  const frac = (sp) => (share[sp.id] || 0.33) / total;
-  w.backgroundImage = bandsBackground(size, data.sports.map((sp) => ({
-    share: frac(sp), colors: BAND_COLORS(sp), alpha: sp.id === "f1" ? 0.9 : 1, checker: sp.id === "f1",
+  w.backgroundImage = bandsBackground(size, sports.map((sp, k) => ({
+    share: share[k], colors: BAND_COLORS(sp), checker: sp.id === "f1", carbon: sp.id === "f1",
   })));
-  for (const sport of data.sports) {
-    const box = w.addStack();
+  for (let k = 0; k < count; k++) {
+    const sport = sports[k], box = w.addStack();
     box.layoutVertically();
     // Width 0 = stretch to the widget (rows contain spacers); only the height is fixed.
-    box.size = new Size(0, Math.floor(size.height * frac(sport)));
-    box.setPadding(sport.id === "f1" ? 10 : 8, 14, 6, 14);
+    box.size = new Size(0, Math.floor(size.height * share[k]));
+    box.setPadding(sport.id === "f1" ? 7 : 5, 14, 4, 14);
     box.addSpacer(); // centre the content vertically in its band
-    // The NHL block shows one team; the others list their subjects themselves.
-    const blocks = sport.id === "nhl" ? sport.subjects.map((s) => Object.assign({}, sport, { subjects: [s] })) : [sport];
-    for (let i = 0; i < blocks.length; i++) {
-      if (i) box.addSpacer(12);
-      await BLOCKS[sport.id](box, blocks[i], { track: sport.id === "f1", note: count === 1, compact: count > 2 });
-    }
+    const opts = { track: sport.id === "f1", note: count === 1, full: count === 1, height: Math.floor(size.height * share[k]) - BAND_PAD[sport.id] };
+    opts.rows = opts.full || (sport.id === "f1" && opts.height >= 87 + 30 * sport.subjects.length);
+    opts.compact = !opts.rows;
+    await (sport.id === "nhl" ? nhlLarge(box, sport, opts.height) : BLOCKS[sport.id](box, sport, opts));
     if (sport.subjects.some((x) => x.stale)) txt(box, "⚠ stale", 8, C.amber);
     box.addSpacer();
   }

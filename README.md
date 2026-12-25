@@ -116,6 +116,8 @@ git pull
 
 - **Downloaded as a ZIP:** download it again, replace the old folder (same location, so Übersicht still
   finds `widget/`), then run the install scripts.
+- **On the iPhone** there is nothing to do: `./ios/install.sh` copies the new version to iCloud, and the widget uses it
+  at its next refresh (tap it to open the new version right away).
 - **iPhone files copied by hand:** copy both files into Scriptable again. This replaces your edits to `CONFIG`.
 - Teams and players picked in the widget are kept.
 - If the desktop still looks the same, restart Übersicht.

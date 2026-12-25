@@ -23,8 +23,9 @@ class DrawContext {
   fillPath() { this.p.push(`<path d="${this.cur.d}" fill="${this.fc.css()}"/>`); }
   fillEllipse(r) { this.p.push(`<ellipse cx="${r.x + r.w / 2}" cy="${r.y + r.h / 2}" rx="${r.w / 2}" ry="${r.h / 2}" fill="${this.fc.css()}"/>`); }
   fillRect(r) { this.p.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${this.fc.css()}"/>`); }
+  drawImageInRect(i, r) { this.p.push(`<image href="${i.data || ""}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`); }
   setFont(f) { this.f = f; } setTextColor(c) { this.tc = c; } setTextAlignedCenter() {}
-  drawTextInRect(t, r) { this.p.push(`<text x="${r.x + r.w / 2}" y="${r.y + this.f.s * 0.85}" text-anchor="middle" font-family="HelveticaNeue-CondensedBlack" font-size="${this.f.s}" fill="${this.tc.css()}">${t}</text>`); }
+  drawTextInRect(t, r) { this.p.push(`<text x="${r.x + r.w / 2}" y="${r.y + this.f.s * 0.95}" text-anchor="middle" font-family="${this.f.fam ? "Helvetica Neue" : "system-ui"}" font-style="${this.f.fam ? "italic" : "normal"}" font-weight="700" font-size="${this.f.s}" fill="${this.tc.css()}">${t}</text>`); }
   getImage() { const { width: w, height: h } = this.size;
     return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${this.p.join("")}</svg>`, size: this.size }; }
 }
@@ -39,12 +40,12 @@ class Node_ { constructor(kind) { this.kind = kind; this.kids = []; this.dir = "
   layoutHorizontally() { this.dir = "row"; } layoutVertically() { this.dir = "column"; } centerAlignContent() { this.align = "center"; } topAlignContent() { this.align = "flex-start"; }
   setPadding(t, l, b, r) { this.pad = [t, l, b, r]; } }
 class ListWidget extends Node_ { constructor() { super("widget"); this.pad = [16, 16, 16, 16]; } }
-const SIZES = { small: [158, 158], medium: [338, 158], large: [338, 354] };
+const SIZES = { small: [164, 164], medium: [350, 164], large: [350, 364] };
 const bgUrl = (img) => `url('data:image/svg+xml,${encodeURIComponent(img.svg)}') 0 0/100% 100%`;
 function html(n, dir) {
-  if (n.kind === "spacer") return `<div style="${n.l != null ? (dir === "row" ? `width:${n.l}px` : `height:${n.l}px`) + ";flex:none" : "flex:1"}"></div>`;
+  if (n.kind === "spacer") return `<div style="${n.l != null ? (dir === "row" ? `width:${n.l}px` : `height:${n.l}px`) + ";flex:none" : `flex:1;min-${dir === "row" ? "width" : "height"}:${dir === "row" ? 8 : 0}px`}"></div>`;
   if (n.kind === "text") { const f = n.font || Font.systemFont(14);
-    return `<div style="font-size:${f.s}px;font-weight:${f.w};${f.fam ? `font-family:${f.fam};` : ""}color:${n.textColor ? n.textColor.css() : "#fff"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0${n.center ? ";text-align:center" : ""}">${esc(n.t)}</div>`; }
+    return `<div style="line-height:1.2;flex-shrink:${dir === "column" ? 0 : 1};font-size:${f.s}px;font-weight:${f.w};${f.fam ? `font-family:${/HelveticaNeue/.test(f.fam) ? "Helvetica Neue" : f.fam};${/Italic/.test(f.fam) ? "font-style:italic;font-weight:700;" : ""}` : ""}color:${n.textColor ? n.textColor.css() : "#fff"};white-space:${n.lineLimit > 1 ? "normal" : "nowrap"};overflow:hidden;text-overflow:ellipsis;min-width:0${n.center ? ";text-align:center" : ""}">${esc(n.t)}</div>`; }
   if (n.kind === "img") { const w = n.imageSize ? n.imageSize.width : 20, h = n.imageSize ? n.imageSize.height : 20;
     return n.i.svg ? n.i.svg : `<img src="${n.i.url}" style="width:${w}px;height:${h}px;object-fit:contain;flex:none">`; }
   const st = [`display:flex;flex-direction:${n.dir};align-items:${n.align || (n.dir === "row" ? "center" : "flex-start")};min-width:0`];
@@ -56,27 +57,32 @@ function html(n, dir) {
   else if (n.backgroundColor) bgs.push(`linear-gradient(${n.backgroundColor.css()},${n.backgroundColor.css()})`);
   if (bgs.length) st.push(`background:${bgs.join(",")}`);
   if (n.cornerRadius) st.push(`border-radius:${n.cornerRadius}px;overflow:hidden`);
-  if (n.kind === "stack" && dir === "column") st.push("align-self:stretch");
+  if (n.kind === "stack" && dir === "column") st.push("align-self:stretch;flex-shrink:0"); // overflow must show, not squash
   // Like iOS: a stack holding a flexible spacer grows to fill its row.
   const flexy = (x) => x.kids && x.kids.some((k) => (k.kind === "spacer" && k.l == null) || (k.kind === "stack" && !k.size && flexy(k)));
   if (n.kind === "stack" && dir === "row" && !n.size && flexy(n)) st.push("flex:1");
-  if (n.size) st.push(`${n.size.width > 0 ? `width:${n.size.width}px;` : "align-self:stretch;"}${n.size.height > 0 ? `height:${n.size.height}px;` : ""}box-sizing:border-box;flex:none;overflow:hidden`);
+  if (n.size) st.push(`${n.size.width > 0 ? `width:${n.size.width}px;` : dir === "row" ? "flex:1;" : "align-self:stretch;"}${n.size.height > 0 ? `height:${n.size.height}px;` : ""}box-sizing:border-box;${dir === "row" && !(n.size.width > 0) ? "" : "flex:none;"}overflow:hidden`);
   if (n.kind === "widget") { const [w, h] = SIZES[n.family]; st.push(`width:${w}px;height:${h}px;box-sizing:border-box;border-radius:22px;overflow:hidden;font-family:-apple-system,'PingFang SC'`); }
   return `<div style="${st.join(";")}">${n.kids.map((k) => html(k, n.dir)).join("")}</div>`;
 }
 const fm = { documentsDirectory: () => path.join(__dirname, "out/docs"), joinPath: path.join, fileExists: () => false,
   createDirectory: () => {}, readImage: () => null, writeImage: () => {} };
-class Request { constructor(u) { this.u = u; } async loadImage() { return { url: this.u }; } }
+class Request { constructor(u) { this.u = u; } async loadImage() {
+    if (!this.u.includes("media.formula1.com")) return { url: this.u };
+    // Drawn into row backgrounds, so inline it (an SVG background can't load remote images).
+    const b = require("child_process").execFileSync("curl", ["-s", "-m", "10", this.u]);
+    return { url: this.u, data: `data:image/png;base64,${b.toString("base64")}`, size: { width: b.readUInt32BE(16), height: b.readUInt32BE(20) } };
+  } }
 const src = fs.readFileSync(path.join(ROOT, "ios/Sports Tracker.js"), "utf8").split("// ---------- main ----------")[0];
 const data = JSON.parse(fs.readFileSync(path.join(__dirname, "out/data.json"), "utf8"));
 const ctx = { console, Color, Font, Point, Size, Rect, LinearGradient, Path, DrawContext, ListWidget, Request, Intl, Date, Math,
-  JSON, Promise, Array, String, Number, Object, FileManager: { local: () => fm }, Device: { screenSize: () => ({ width: 393, height: 852 }) },
+  JSON, Promise, Array, String, Number, Object, FileManager: { local: () => fm }, Device: { screenSize: () => ({ width: 402, height: 874 }) },
   importModule: () => ({}), args: {}, config: {}, Script: {} };
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
 (async () => {
   let out = "<meta charset=utf-8><body style='background:#5b7f96;display:flex;flex-wrap:wrap;gap:20px;padding:20px;align-items:flex-start'>";
-  for (const [fam, p] of [["small", null], ["small", "nhl"], ["medium", "f1"], ["medium", "nhl"], ["medium", "badminton"], ["large", null]]) {
+  for (const [fam, p] of [["small", null], ["small", "nhl"], ["small", "f1"], ["medium", "f1"], ["medium", "nhl"], ["medium", "badminton"], ["large", null]]) {
     const w = fam === "small" ? await ctx.smallWidget(data, p) : fam === "large" ? await ctx.largeWidget(data) : await ctx.mediumWidget(data, p);
     w.family = fam;
     out += `<div><div style="color:#fff;font:12px sans-serif">${fam} ${p || ""}</div>${html(w)}</div>`;
